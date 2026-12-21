@@ -15,6 +15,8 @@ npx skills@latest add mizabelgd/skills -a cursor           # straight to one age
 
 To update, run `npx skills@latest update`.
 
+The `skills` installer needs Node ≥ 22.20 (an older Node fails with `Map.groupBy is not a function`). The skills themselves need only Node ≥ 18 once installed. On an older Node, use the Claude Code plugin or `gemini skills install` below.
+
 </details>
 
 <details>
@@ -44,7 +46,7 @@ gemini skills install https://github.com/mizabelgd/skills.git --path skills/engi
 
 Skills for understanding, designing and maintaining software.
 
-- **[archimaps](./skills/engineering/archimaps/)**: discovers the real architecture of a repository and presents it as interactive maps with traceable evidence. It offers four perspectives: System Map, Service Map, Data Flow and Infrastructure Map, plus engineering risks by severity, change-impact queries, a CI drift check and Mermaid/C4 export. Requires Node ≥ 18. [Documentation](docs/archimaps/README.md).
+- <img src="docs/archimaps/img/icon-small.svg" alt="" width="18" align="top"> **[archimaps](./skills/engineering/archimaps/)**: discovers the real architecture of a repository and presents it as interactive maps with traceable evidence. It offers four perspectives: System Map, Service Map, Data Flow and Infrastructure Map, plus engineering risks by severity, change-impact queries, a CI drift check and Mermaid/C4 export. Requires Node ≥ 18. [Documentation](docs/archimaps/README.md).
   *"Generate the Archimaps for this project"*, *"How do the services communicate?"*, *"What depends on the orders service?"*
 
 <p align="center"><img src="docs/archimaps/img/system-map.png" alt="Archimaps: System Map" width="720"></p>

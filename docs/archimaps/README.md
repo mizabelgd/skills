@@ -1,3 +1,5 @@
+<p align="center"><img src="img/icon.svg" alt="Archimaps icon" width="128"></p>
+
 # Archimaps
 
 > *"Give me a place to stand, and I shall move the world."* — Archimedes of Syracuse
