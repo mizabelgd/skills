@@ -1,0 +1,12 @@
+{
+  "name": "@shopfront/orders",
+  "private": true,
+  "main": "src/index.js",
+  "scripts": { "start": "node src/index.js" },
+  "dependencies": {
+    "@shopfront/shared": "0.1.0",
+    "express": "^4.19.2",
+    "kafkajs": "^2.2.4",
+    "pg": "^8.11.0"
+  }
+}

@@ -1,0 +1,2339 @@
+{
+  "changelog": {
+    "added": {
+      "components": [],
+      "relations": []
+    },
+    "changed": [],
+    "previous": "No architectural changes.",
+    "removed": {
+      "components": [],
+      "relations": []
+    },
+    "summary": "No architectural changes."
+  },
+  "components": [
+    {
+      "annotatedBy": "analyst",
+      "confidence": "confirmed",
+      "dependencies": [],
+      "evidence": [
+        {
+          "extractor": "scanner:manifests",
+          "file": "packages/shared/package.json",
+          "line": 2,
+          "root": "microservices",
+          "snippet": "\"name\": \"@shopfront/shared\","
+        },
+        {
+          "file": "packages/shared/src/index.js",
+          "line": 1,
+          "root": "microservices",
+          "snippet": "export function formatMoney(cents) {"
+        }
+      ],
+      "id": "app:microservices/packages/shared",
+      "kind": "library",
+      "name": "shared",
+      "origin": "scanner",
+      "properties": {
+        "classification": "Classified as library: imported as a dependency by another unit of this repository.",
+        "dependencyCount": 0,
+        "ecosystems": [
+          "npm"
+        ],
+        "path": "packages/shared",
+        "sourceFiles": 1
+      },
+      "responsibilities": "Shared formatting helpers (money). Linked at build time only; it has no runtime presence.",
+      "root": "microservices",
+      "tech": []
+    },
+    {
+      "annotatedBy": "analyst",
+      "confidence": "confirmed",
+      "dependencies": [
+        {
+          "category": "messaging",
+          "dev": false,
+          "ecosystem": "go",
+          "evidence": {
+            "extractor": "scanner:manifests",
+            "file": "services/notifications/go.mod",
+            "line": 5,
+            "root": "microservices",
+            "snippet": "require github.com/segmentio/kafka-go v0.4.47"
+          },
+          "name": "github.com/segmentio/kafka-go",
+          "tech": "Kafka"
+        }
+      ],
+      "evidence": [
+        {
+          "extractor": "scanner:manifests",
+          "file": "services/notifications/go.mod",
+          "line": 1,
+          "root": "microservices",
+          "snippet": "module github.com/shopfront/notifications"
+        },
+        {
+          "extractor": "scanner:clients:messaging",
+          "file": "services/notifications/main.go",
+          "line": 16,
+          "root": "microservices",
+          "snippet": "Topic:   \"payment.completed\","
+        },
+        {
+          "file": "services/notifications/main.go",
+          "line": 24,
+          "root": "microservices",
+          "snippet": "resp, err := http.Get(os.Getenv(\"ORDERS_API\") + \"/api/orders/\" + string(msg.Key))"
+        }
+      ],
+      "id": "app:microservices/services/notifications",
+      "kind": "service",
+      "name": "notifications",
+      "origin": "scanner",
+      "properties": {
+        "classification": "Classified as service: consumes messages.",
+        "dependencyCount": 1,
+        "dockerfile": true,
+        "ecosystems": [
+          "go"
+        ],
+        "path": "services/notifications",
+        "sourceFiles": 1
+      },
+      "responsibilities": "Background worker: on payment.completed, fetches the order from the orders API and notifies the customer.",
+      "root": "microservices",
+      "tech": [
+        "Kafka"
+      ]
+    },
+    {
+      "annotatedBy": "analyst",
+      "confidence": "confirmed",
+      "dependencies": [
+        {
+          "category": "server",
+          "dev": false,
+          "ecosystem": "npm",
+          "evidence": {
+            "extractor": "scanner:manifests",
+            "file": "services/orders/package.json",
+            "line": 8,
+            "root": "microservices",
+            "snippet": "\"express\": \"^4.19.2\","
+          },
+          "name": "express",
+          "tech": "Express",
+          "version": "^4.19.2"
+        },
+        {
+          "category": "messaging",
+          "dev": false,
+          "ecosystem": "npm",
+          "evidence": {
+            "extractor": "scanner:manifests",
+            "file": "services/orders/package.json",
+            "line": 9,
+            "root": "microservices",
+            "snippet": "\"kafkajs\": \"^2.2.4\","
+          },
+          "name": "kafkajs",
+          "tech": "Kafka",
+          "version": "^2.2.4"
+        },
+        {
+          "category": "datastore",
+          "dev": false,
+          "ecosystem": "npm",
+          "evidence": {
+            "extractor": "scanner:manifests",
+            "file": "services/orders/package.json",
+            "line": 10,
+            "root": "microservices",
+            "snippet": "\"pg\": \"^8.11.0\""
+          },
+          "name": "pg",
+          "tech": "PostgreSQL",
+          "version": "^8.11.0"
+        }
+      ],
+      "evidence": [
+        {
+          "extractor": "scanner:manifests",
+          "file": "services/orders/package.json",
+          "line": 2,
+          "root": "microservices",
+          "snippet": "\"name\": \"@shopfront/orders\","
+        },
+        {
+          "extractor": "scanner:manifests",
+          "file": "services/orders/package.json",
+          "line": 8,
+          "root": "microservices",
+          "snippet": "\"express\": \"^4.19.2\","
+        },
+        {
+          "file": "services/orders/src/routes/orders.js",
+          "line": 15,
+          "root": "microservices",
+          "snippet": "await publishOrderCreated(rows[0]);"
+        }
+      ],
+      "id": "app:microservices/services/orders",
+      "interfaces": [
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:mount",
+              "file": "services/orders/src/index.js",
+              "line": 6,
+              "root": "microservices",
+              "snippet": "app.use('/api', ordersRouter);"
+            },
+            {
+              "extractor": "scanner:routes:js-router",
+              "file": "services/orders/src/routes/orders.js",
+              "line": 8,
+              "root": "microservices",
+              "snippet": "router.get('/orders', async (req, res) => {"
+            }
+          ],
+          "framework": "js-router",
+          "method": "GET",
+          "path": "/api/orders",
+          "type": "http"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:mount",
+              "file": "services/orders/src/index.js",
+              "line": 6,
+              "root": "microservices",
+              "snippet": "app.use('/api', ordersRouter);"
+            },
+            {
+              "extractor": "scanner:routes:js-router",
+              "file": "services/orders/src/routes/orders.js",
+              "line": 13,
+              "root": "microservices",
+              "snippet": "router.post('/orders', async (req, res) => {"
+            }
+          ],
+          "framework": "js-router",
+          "method": "POST",
+          "path": "/api/orders",
+          "type": "http"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:mount",
+              "file": "services/orders/src/index.js",
+              "line": 6,
+              "root": "microservices",
+              "snippet": "app.use('/api', ordersRouter);"
+            },
+            {
+              "extractor": "scanner:routes:js-router",
+              "file": "services/orders/src/routes/orders.js",
+              "line": 19,
+              "root": "microservices",
+              "snippet": "router.get('/orders/:id', async (req, res) => {"
+            }
+          ],
+          "framework": "js-router",
+          "method": "GET",
+          "path": "/api/orders/:id",
+          "type": "http"
+        }
+      ],
+      "kind": "service",
+      "name": "orders",
+      "origin": "scanner",
+      "properties": {
+        "classification": "Classified as service: depends on server framework Express.",
+        "dependencyCount": 4,
+        "dockerfile": true,
+        "ecosystems": [
+          "npm"
+        ],
+        "path": "services/orders",
+        "sourceFiles": 4
+      },
+      "responsibilities": "Owns the order lifecycle: lists and creates orders in PostgreSQL and announces every new order on the order.created topic.",
+      "root": "microservices",
+      "tech": [
+        "Express",
+        "Kafka",
+        "PostgreSQL"
+      ]
+    },
+    {
+      "annotatedBy": "analyst",
+      "confidence": "confirmed",
+      "dependencies": [
+        {
+          "category": "messaging",
+          "dev": false,
+          "ecosystem": "pypi",
+          "evidence": {
+            "extractor": "scanner:manifests",
+            "file": "services/payments/requirements.txt",
+            "line": 3,
+            "root": "microservices",
+            "snippet": "aiokafka==0.10.0"
+          },
+          "name": "aiokafka",
+          "tech": "Kafka"
+        },
+        {
+          "category": "server",
+          "dev": false,
+          "ecosystem": "pypi",
+          "evidence": {
+            "extractor": "scanner:manifests",
+            "file": "services/payments/requirements.txt",
+            "line": 1,
+            "root": "microservices",
+            "snippet": "fastapi==0.111.0"
+          },
+          "name": "fastapi",
+          "tech": "FastAPI"
+        },
+        {
+          "category": "datastore",
+          "dev": false,
+          "ecosystem": "pypi",
+          "evidence": {
+            "extractor": "scanner:manifests",
+            "file": "services/payments/requirements.txt",
+            "line": 4,
+            "root": "microservices",
+            "snippet": "redis==5.0.4"
+          },
+          "name": "redis",
+          "tech": "Redis"
+        },
+        {
+          "category": "http",
+          "dev": false,
+          "ecosystem": "pypi",
+          "evidence": {
+            "extractor": "scanner:manifests",
+            "file": "services/payments/requirements.txt",
+            "line": 5,
+            "root": "microservices",
+            "snippet": "requests==2.32.3"
+          },
+          "name": "requests",
+          "tech": "requests"
+        },
+        {
+          "category": "server",
+          "dev": false,
+          "ecosystem": "pypi",
+          "evidence": {
+            "extractor": "scanner:manifests",
+            "file": "services/payments/requirements.txt",
+            "line": 2,
+            "root": "microservices",
+            "snippet": "uvicorn==0.30.1"
+          },
+          "name": "uvicorn",
+          "tech": "Uvicorn"
+        }
+      ],
+      "evidence": [
+        {
+          "file": "services/payments/app/consumer.py",
+          "line": 13,
+          "root": "microservices",
+          "snippet": "result = charge(msg.value)"
+        },
+        {
+          "file": "services/payments/app/main.py",
+          "line": 10,
+          "root": "microservices",
+          "snippet": "return {\"id\": payment_id, \"status\": get_payment_status(payment_id)}"
+        },
+        {
+          "extractor": "scanner:manifests",
+          "file": "services/payments/requirements.txt",
+          "line": 1,
+          "root": "microservices",
+          "snippet": "fastapi==0.111.0"
+        }
+      ],
+      "id": "app:microservices/services/payments",
+      "interfaces": [
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:python-decorator",
+              "file": "services/payments/app/main.py",
+              "line": 8,
+              "root": "microservices",
+              "snippet": "@app.get(\"/api/payments/{payment_id}\")"
+            }
+          ],
+          "framework": "python-decorator",
+          "method": "GET",
+          "path": "/api/payments/{payment_id}",
+          "type": "http"
+        }
+      ],
+      "kind": "service",
+      "name": "payments",
+      "origin": "scanner",
+      "properties": {
+        "classification": "Classified as service: depends on server framework FastAPI.",
+        "dependencyCount": 5,
+        "dockerfile": true,
+        "ecosystems": [
+          "pypi"
+        ],
+        "path": "services/payments",
+        "sourceFiles": 6
+      },
+      "responsibilities": "Charges customers: consumes order.created, charges the card through Stripe, publishes payment.completed, and serves payment status from Redis.",
+      "root": "microservices",
+      "tech": [
+        "FastAPI",
+        "Kafka",
+        "Redis",
+        "Uvicorn",
+        "requests"
+      ]
+    },
+    {
+      "annotatedBy": "analyst",
+      "confidence": "confirmed",
+      "dependencies": [
+        {
+          "category": "ui",
+          "dev": false,
+          "ecosystem": "npm",
+          "evidence": {
+            "extractor": "scanner:manifests",
+            "file": "web/package.json",
+            "line": 1,
+            "root": "microservices",
+            "snippet": "{"
+          },
+          "name": "react",
+          "tech": "React",
+          "version": "^18.3.1"
+        },
+        {
+          "category": "ui",
+          "dev": false,
+          "ecosystem": "npm",
+          "evidence": {
+            "extractor": "scanner:manifests",
+            "file": "web/package.json",
+            "line": 1,
+            "root": "microservices",
+            "snippet": "{"
+          },
+          "name": "react-dom",
+          "tech": "React",
+          "version": "^18.3.1"
+        }
+      ],
+      "evidence": [
+        {
+          "extractor": "scanner:manifests",
+          "file": "web/package.json",
+          "line": 1,
+          "root": "microservices",
+          "snippet": "{"
+        },
+        {
+          "extractor": "scanner:manifests",
+          "file": "web/package.json",
+          "line": 2,
+          "root": "microservices",
+          "snippet": "\"name\": \"@shopfront/web\","
+        },
+        {
+          "file": "web/src/api.js",
+          "line": 4,
+          "root": "microservices",
+          "snippet": "const res = await fetch(`${API_URL}/api/orders`);"
+        }
+      ],
+      "id": "app:microservices/web",
+      "kind": "frontend",
+      "name": "web",
+      "origin": "scanner",
+      "properties": {
+        "classification": "Classified as frontend: depends on UI framework React.",
+        "dependencyCount": 2,
+        "dockerfile": true,
+        "ecosystems": [
+          "npm"
+        ],
+        "entryPoint": true,
+        "exposedPorts": [
+          "5173:5173"
+        ],
+        "path": "web",
+        "sourceFiles": 2
+      },
+      "responsibilities": "Browser storefront. Lists orders by calling the API through the gateway (VITE_API_URL).",
+      "root": "microservices",
+      "tech": [
+        "React"
+      ]
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 51,
+          "root": "microservices",
+          "snippet": "cache:"
+        },
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 52,
+          "root": "microservices",
+          "snippet": "image: redis:7"
+        }
+      ],
+      "id": "cache:microservices/compose/cache",
+      "kind": "cache",
+      "name": "cache",
+      "origin": "scanner",
+      "parent": "env:microservices/compose/docker-compose.yml",
+      "properties": {
+        "engine": "Redis",
+        "image": "redis:7",
+        "publishesPorts": false,
+        "runtime": "docker-compose"
+      },
+      "root": "microservices",
+      "tech": [
+        "Redis"
+      ]
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:iac:ci",
+          "file": ".github/workflows/deploy.yml",
+          "line": 1,
+          "root": "microservices",
+          "snippet": "name: build-and-push"
+        },
+        {
+          "extractor": "scanner:iac:ci",
+          "file": ".github/workflows/deploy.yml",
+          "line": 10,
+          "root": "microservices",
+          "snippet": "- uses: docker/build-push-action@v6"
+        }
+      ],
+      "id": "ci:microservices/.github/workflows/deploy.yml",
+      "kind": "pipeline",
+      "name": "build-and-push",
+      "origin": "scanner",
+      "properties": {
+        "deploysTo": [
+          "container image"
+        ],
+        "jobs": [
+          "images"
+        ]
+      },
+      "root": "microservices",
+      "tech": [
+        "GitHub Actions"
+      ]
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 40,
+          "root": "microservices",
+          "snippet": "notifications:"
+        },
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 41,
+          "root": "microservices",
+          "snippet": "build: ./services/notifications"
+        }
+      ],
+      "id": "ctr:microservices/compose/notifications",
+      "kind": "container",
+      "name": "notifications",
+      "origin": "scanner",
+      "parent": "env:microservices/compose/docker-compose.yml",
+      "properties": {
+        "build": "./services/notifications",
+        "publishesPorts": false,
+        "runtime": "docker-compose"
+      },
+      "root": "microservices",
+      "tech": []
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 18,
+          "root": "microservices",
+          "snippet": "orders:"
+        },
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 19,
+          "root": "microservices",
+          "snippet": "build:"
+        }
+      ],
+      "id": "ctr:microservices/compose/orders",
+      "kind": "container",
+      "name": "orders",
+      "origin": "scanner",
+      "parent": "env:microservices/compose/docker-compose.yml",
+      "properties": {
+        "build": "./services/orders",
+        "publishesPorts": false,
+        "runtime": "docker-compose"
+      },
+      "root": "microservices",
+      "tech": []
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 31,
+          "root": "microservices",
+          "snippet": "payments:"
+        },
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 32,
+          "root": "microservices",
+          "snippet": "build: ./services/payments"
+        }
+      ],
+      "id": "ctr:microservices/compose/payments",
+      "kind": "container",
+      "name": "payments",
+      "origin": "scanner",
+      "parent": "env:microservices/compose/docker-compose.yml",
+      "properties": {
+        "build": "./services/payments",
+        "publishesPorts": false,
+        "runtime": "docker-compose"
+      },
+      "root": "microservices",
+      "tech": []
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 12,
+          "root": "microservices",
+          "snippet": "web:"
+        },
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 13,
+          "root": "microservices",
+          "snippet": "build: ./web"
+        }
+      ],
+      "id": "ctr:microservices/compose/web",
+      "kind": "container",
+      "name": "web",
+      "origin": "scanner",
+      "parent": "env:microservices/compose/docker-compose.yml",
+      "properties": {
+        "build": "./web",
+        "ports": [
+          "5173:5173"
+        ],
+        "publishesPorts": true,
+        "runtime": "docker-compose"
+      },
+      "root": "microservices",
+      "tech": []
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 27,
+          "root": "microservices",
+          "snippet": "orders-db:"
+        },
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 28,
+          "root": "microservices",
+          "snippet": "image: postgres:16"
+        }
+      ],
+      "id": "database:microservices/compose/orders-db",
+      "kind": "database",
+      "name": "orders-db",
+      "origin": "scanner",
+      "parent": "env:microservices/compose/docker-compose.yml",
+      "properties": {
+        "engine": "PostgreSQL",
+        "image": "postgres:16",
+        "publishesPorts": false,
+        "runtime": "docker-compose"
+      },
+      "root": "microservices",
+      "tech": [
+        "PostgreSQL"
+      ]
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 3,
+          "root": "microservices",
+          "snippet": "gateway:"
+        }
+      ],
+      "id": "env:microservices/compose/docker-compose.yml",
+      "kind": "environment",
+      "name": "Docker Compose · docker-compose.yml",
+      "origin": "scanner",
+      "properties": {
+        "file": "docker-compose.yml",
+        "orchestrator": "docker-compose",
+        "services": 8
+      },
+      "root": "microservices",
+      "tech": []
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:clients:http",
+          "file": "services/payments/app/stripe_client.py",
+          "line": 8,
+          "root": "microservices",
+          "snippet": "return requests.post("
+        }
+      ],
+      "id": "ext:stripe",
+      "kind": "external-api",
+      "name": "Stripe API",
+      "origin": "scanner",
+      "properties": {
+        "exitPoint": true,
+        "hosts": [
+          "api.stripe.com"
+        ]
+      },
+      "tech": [
+        "Stripe"
+      ]
+    },
+    {
+      "annotatedBy": "analyst",
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 3,
+          "root": "microservices",
+          "snippet": "gateway:"
+        },
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 4,
+          "root": "microservices",
+          "snippet": "image: nginx:1.27"
+        },
+        {
+          "file": "gateway/nginx.conf",
+          "line": 5,
+          "root": "microservices",
+          "snippet": "location /api/orders {"
+        },
+        {
+          "file": "gateway/nginx.conf",
+          "line": 8,
+          "root": "microservices",
+          "snippet": "location /api/payments {"
+        }
+      ],
+      "id": "gateway:microservices/compose/gateway",
+      "kind": "gateway",
+      "name": "gateway",
+      "origin": "scanner",
+      "parent": "env:microservices/compose/docker-compose.yml",
+      "properties": {
+        "config": "gateway/nginx.conf",
+        "engine": "NGINX",
+        "entryPoint": true,
+        "image": "nginx:1.27",
+        "ports": [
+          "8080:80"
+        ],
+        "publishesPorts": true,
+        "runtime": "docker-compose"
+      },
+      "responsibilities": "Single public entry point: routes /api/orders to orders and /api/payments to payments.",
+      "root": "microservices",
+      "tech": [
+        "NGINX"
+      ]
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:modules",
+          "file": "services/orders/src/db/pool.js",
+          "line": 1,
+          "root": "microservices",
+          "snippet": "import pg from 'pg';"
+        }
+      ],
+      "id": "mod:microservices/services/orders/src/db",
+      "kind": "module",
+      "layer": "infrastructure",
+      "name": "db",
+      "origin": "scanner",
+      "parent": "app:microservices/services/orders",
+      "properties": {
+        "files": 1,
+        "keyFiles": [
+          "services/orders/src/db/pool.js"
+        ],
+        "layerSource": "naming convention (inferred)",
+        "path": "services/orders/src/db"
+      },
+      "root": "microservices",
+      "tech": []
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:modules",
+          "file": "services/orders/src/events/publisher.js",
+          "line": 1,
+          "root": "microservices",
+          "snippet": "import { Kafka } from 'kafkajs';"
+        }
+      ],
+      "id": "mod:microservices/services/orders/src/events",
+      "kind": "module",
+      "layer": "infrastructure",
+      "name": "events",
+      "origin": "scanner",
+      "parent": "app:microservices/services/orders",
+      "properties": {
+        "files": 1,
+        "keyFiles": [
+          "services/orders/src/events/publisher.js"
+        ],
+        "layerSource": "naming convention (inferred)",
+        "path": "services/orders/src/events"
+      },
+      "root": "microservices",
+      "tech": []
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:modules",
+          "file": "services/orders/src/routes/orders.js",
+          "line": 1,
+          "root": "microservices",
+          "snippet": "import { Router } from 'express';"
+        }
+      ],
+      "id": "mod:microservices/services/orders/src/routes",
+      "interfaces": [
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:mount",
+              "file": "services/orders/src/index.js",
+              "line": 6,
+              "root": "microservices",
+              "snippet": "app.use('/api', ordersRouter);"
+            },
+            {
+              "extractor": "scanner:routes:js-router",
+              "file": "services/orders/src/routes/orders.js",
+              "line": 8,
+              "root": "microservices",
+              "snippet": "router.get('/orders', async (req, res) => {"
+            }
+          ],
+          "framework": "js-router",
+          "method": "GET",
+          "path": "/api/orders",
+          "type": "http"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:mount",
+              "file": "services/orders/src/index.js",
+              "line": 6,
+              "root": "microservices",
+              "snippet": "app.use('/api', ordersRouter);"
+            },
+            {
+              "extractor": "scanner:routes:js-router",
+              "file": "services/orders/src/routes/orders.js",
+              "line": 13,
+              "root": "microservices",
+              "snippet": "router.post('/orders', async (req, res) => {"
+            }
+          ],
+          "framework": "js-router",
+          "method": "POST",
+          "path": "/api/orders",
+          "type": "http"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:mount",
+              "file": "services/orders/src/index.js",
+              "line": 6,
+              "root": "microservices",
+              "snippet": "app.use('/api', ordersRouter);"
+            },
+            {
+              "extractor": "scanner:routes:js-router",
+              "file": "services/orders/src/routes/orders.js",
+              "line": 19,
+              "root": "microservices",
+              "snippet": "router.get('/orders/:id', async (req, res) => {"
+            }
+          ],
+          "framework": "js-router",
+          "method": "GET",
+          "path": "/api/orders/:id",
+          "type": "http"
+        }
+      ],
+      "kind": "module",
+      "layer": "interface",
+      "name": "routes",
+      "origin": "scanner",
+      "parent": "app:microservices/services/orders",
+      "properties": {
+        "files": 1,
+        "keyFiles": [
+          "services/orders/src/routes/orders.js"
+        ],
+        "layerSource": "naming convention (inferred)",
+        "path": "services/orders/src/routes"
+      },
+      "root": "microservices",
+      "tech": []
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 47,
+          "root": "microservices",
+          "snippet": "kafka:"
+        },
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 48,
+          "root": "microservices",
+          "snippet": "image: bitnami/kafka:3.7"
+        }
+      ],
+      "id": "queue:microservices/compose/kafka",
+      "kind": "queue",
+      "name": "kafka",
+      "origin": "scanner",
+      "parent": "env:microservices/compose/docker-compose.yml",
+      "properties": {
+        "engine": "Kafka",
+        "image": "bitnami/kafka:3.7",
+        "publishesPorts": false,
+        "runtime": "docker-compose"
+      },
+      "root": "microservices",
+      "tech": [
+        "Kafka"
+      ]
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:clients:messaging",
+          "file": "services/orders/src/events/publisher.js",
+          "line": 9,
+          "root": "microservices",
+          "snippet": "topic: 'order.created',"
+        },
+        {
+          "extractor": "scanner:clients:messaging",
+          "file": "services/payments/app/consumer.py",
+          "line": 10,
+          "root": "microservices",
+          "snippet": "consumer = AIOKafkaConsumer(\"order.created\", bootstrap_servers=os.environ[\"KAFKA_BOOTSTRAP\"])"
+        }
+      ],
+      "id": "topic:microservices/kafka/order.created",
+      "kind": "topic",
+      "name": "order.created",
+      "origin": "scanner",
+      "parent": "queue:microservices/compose/kafka",
+      "properties": {
+        "broker": "kafka",
+        "brokerLink": "inferred: the only Kafka broker found",
+        "destination": true
+      },
+      "root": "microservices",
+      "tech": [
+        "Kafka"
+      ]
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:clients:messaging",
+          "file": "services/notifications/main.go",
+          "line": 16,
+          "root": "microservices",
+          "snippet": "Topic:   \"payment.completed\","
+        },
+        {
+          "extractor": "scanner:clients:messaging",
+          "file": "services/payments/app/producer.py",
+          "line": 9,
+          "root": "microservices",
+          "snippet": "await producer.send_and_wait(\"payment.completed\", result)"
+        }
+      ],
+      "id": "topic:microservices/kafka/payment.completed",
+      "kind": "topic",
+      "name": "payment.completed",
+      "origin": "scanner",
+      "parent": "queue:microservices/compose/kafka",
+      "properties": {
+        "broker": "kafka",
+        "brokerLink": "inferred: the only Kafka broker found",
+        "destination": true
+      },
+      "root": "microservices",
+      "tech": [
+        "Kafka"
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "confidence": "confirmed",
+      "description": "Storefront → gateway → orders → PostgreSQL.",
+      "id": "flow:browse-orders",
+      "name": "Browse orders",
+      "origin": "analyst",
+      "steps": [
+        "runtime-call:app:microservices/web->gateway:microservices/compose/gateway",
+        "runtime-call:gateway:microservices/compose/gateway->app:microservices/services/orders",
+        "runtime-call:app:microservices/services/orders->database:microservices/compose/orders-db"
+      ]
+    },
+    {
+      "confidence": "confirmed",
+      "description": "Order created via the gateway → stored in PostgreSQL → order.created → payments charges Stripe → payment.completed → notifications looks the order up.",
+      "id": "flow:checkout",
+      "name": "Checkout",
+      "origin": "analyst",
+      "steps": [
+        "runtime-call:gateway:microservices/compose/gateway->app:microservices/services/orders",
+        "runtime-call:app:microservices/services/orders->database:microservices/compose/orders-db",
+        "async-message:app:microservices/services/orders->topic:microservices/kafka/order.created",
+        "async-message:topic:microservices/kafka/order.created->app:microservices/services/payments",
+        "runtime-call:app:microservices/services/payments->ext:stripe",
+        "async-message:app:microservices/services/payments->topic:microservices/kafka/payment.completed",
+        "async-message:topic:microservices/kafka/payment.completed->app:microservices/services/notifications",
+        "runtime-call:app:microservices/services/notifications->app:microservices/services/orders"
+      ]
+    },
+    {
+      "confidence": "confirmed",
+      "description": "orders → order.created → payments",
+      "id": "flow:event/topic:microservices/kafka/order.created",
+      "name": "Event · order.created",
+      "origin": "scanner",
+      "steps": [
+        "async-message:app:microservices/services/orders->topic:microservices/kafka/order.created",
+        "async-message:topic:microservices/kafka/order.created->app:microservices/services/payments"
+      ]
+    },
+    {
+      "confidence": "confirmed",
+      "description": "payments → payment.completed → notifications",
+      "id": "flow:event/topic:microservices/kafka/payment.completed",
+      "name": "Event · payment.completed",
+      "origin": "scanner",
+      "steps": [
+        "async-message:app:microservices/services/payments->topic:microservices/kafka/payment.completed",
+        "async-message:topic:microservices/kafka/payment.completed->app:microservices/services/notifications"
+      ]
+    },
+    {
+      "confidence": "confirmed",
+      "description": "Client → gateway → payments → Redis cache.",
+      "id": "flow:payment-status",
+      "name": "Payment status lookup",
+      "origin": "analyst",
+      "steps": [
+        "runtime-call:gateway:microservices/compose/gateway->app:microservices/services/payments",
+        "runtime-call:app:microservices/services/payments->cache:microservices/compose/cache"
+      ]
+    }
+  ],
+  "generator": {
+    "analyst": true,
+    "declared": false,
+    "name": "archimaps",
+    "version": "0.1.0"
+  },
+  "limitations": [
+    "Dynamic behaviour (reflection, service discovery, runtime-computed URLs/topics) cannot be resolved statically; such items are marked unverified.",
+    "The browser-side call from web to http://gateway:80 is taken from compose configuration; in production the storefront is likely served under the gateway's public host instead."
+  ],
+  "parseErrors": [],
+  "project": {
+    "description": "Online shop: a React storefront behind an NGINX gateway, an orders service, an event-driven payments service and a notifications worker.",
+    "name": "Shopfront",
+    "roots": [
+      {
+        "id": "microservices",
+        "path": "../../../tests/archimaps/fixtures/microservices"
+      }
+    ]
+  },
+  "relations": [
+    {
+      "annotatedBy": "analyst",
+      "confidence": "confirmed",
+      "dataDescription": "The newly created order row, JSON-serialised, keyed by order id.",
+      "evidence": [
+        {
+          "extractor": "scanner:clients:messaging",
+          "file": "services/orders/src/events/publisher.js",
+          "line": 9,
+          "root": "microservices",
+          "snippet": "topic: 'order.created',"
+        }
+      ],
+      "from": "app:microservices/services/orders",
+      "id": "async-message:app:microservices/services/orders->topic:microservices/kafka/order.created",
+      "kind": "async-message",
+      "labels": [
+        "publishes"
+      ],
+      "mode": "async",
+      "origin": "scanner",
+      "protocol": "Kafka",
+      "to": "topic:microservices/kafka/order.created"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:clients:messaging",
+          "file": "services/payments/app/producer.py",
+          "line": 9,
+          "root": "microservices",
+          "snippet": "await producer.send_and_wait(\"payment.completed\", result)"
+        }
+      ],
+      "from": "app:microservices/services/payments",
+      "id": "async-message:app:microservices/services/payments->topic:microservices/kafka/payment.completed",
+      "kind": "async-message",
+      "labels": [
+        "publishes"
+      ],
+      "mode": "async",
+      "origin": "scanner",
+      "protocol": "Kafka",
+      "to": "topic:microservices/kafka/payment.completed"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:clients:messaging",
+          "file": "services/payments/app/consumer.py",
+          "line": 10,
+          "root": "microservices",
+          "snippet": "consumer = AIOKafkaConsumer(\"order.created\", bootstrap_servers=os.environ[\"KAFKA_BOOTSTRAP\"])"
+        }
+      ],
+      "from": "topic:microservices/kafka/order.created",
+      "id": "async-message:topic:microservices/kafka/order.created->app:microservices/services/payments",
+      "kind": "async-message",
+      "labels": [
+        "consumes"
+      ],
+      "mode": "async",
+      "origin": "scanner",
+      "protocol": "Kafka",
+      "to": "app:microservices/services/payments"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:clients:messaging",
+          "file": "services/notifications/main.go",
+          "line": 16,
+          "root": "microservices",
+          "snippet": "Topic:   \"payment.completed\","
+        }
+      ],
+      "from": "topic:microservices/kafka/payment.completed",
+      "id": "async-message:topic:microservices/kafka/payment.completed->app:microservices/services/notifications",
+      "kind": "async-message",
+      "labels": [
+        "consumes"
+      ],
+      "mode": "async",
+      "origin": "scanner",
+      "protocol": "Kafka",
+      "to": "app:microservices/services/notifications"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:imports",
+          "file": "services/orders/src/routes/orders.js",
+          "line": 2,
+          "root": "microservices",
+          "snippet": "import { formatMoney } from '@shopfront/shared';"
+        }
+      ],
+      "from": "mod:microservices/services/orders/src/routes",
+      "id": "code-dependency:mod:microservices/services/orders/src/routes->app:microservices/packages/shared",
+      "kind": "code-dependency",
+      "labels": [
+        "import"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "app:microservices/packages/shared"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:imports",
+          "file": "services/orders/src/routes/orders.js",
+          "line": 3,
+          "root": "microservices",
+          "snippet": "import { pool } from '../db/pool.js';"
+        }
+      ],
+      "from": "mod:microservices/services/orders/src/routes",
+      "id": "code-dependency:mod:microservices/services/orders/src/routes->mod:microservices/services/orders/src/db",
+      "kind": "code-dependency",
+      "labels": [
+        "import"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "mod:microservices/services/orders/src/db"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:imports",
+          "file": "services/orders/src/routes/orders.js",
+          "line": 4,
+          "root": "microservices",
+          "snippet": "import { publishOrderCreated } from '../events/publisher.js';"
+        }
+      ],
+      "from": "mod:microservices/services/orders/src/routes",
+      "id": "code-dependency:mod:microservices/services/orders/src/routes->mod:microservices/services/orders/src/events",
+      "kind": "code-dependency",
+      "labels": [
+        "import"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "mod:microservices/services/orders/src/events"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 44,
+          "root": "microservices",
+          "snippet": "ORDERS_API: http://orders:3000"
+        }
+      ],
+      "from": "app:microservices/services/notifications",
+      "id": "config:app:microservices/services/notifications->app:microservices/services/orders",
+      "kind": "config",
+      "labels": [
+        "ORDERS_API"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "app:microservices/services/orders"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 43,
+          "root": "microservices",
+          "snippet": "KAFKA_BROKERS: kafka:9092"
+        }
+      ],
+      "from": "app:microservices/services/notifications",
+      "id": "config:app:microservices/services/notifications->queue:microservices/compose/kafka",
+      "kind": "config",
+      "labels": [
+        "KAFKA_BROKERS"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "queue:microservices/compose/kafka"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 22,
+          "root": "microservices",
+          "snippet": "DATABASE_URL: postgres://***:***@orders-db:5432/orders"
+        }
+      ],
+      "from": "app:microservices/services/orders",
+      "id": "config:app:microservices/services/orders->database:microservices/compose/orders-db",
+      "kind": "config",
+      "labels": [
+        "DATABASE_URL"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "database:microservices/compose/orders-db"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 23,
+          "root": "microservices",
+          "snippet": "KAFKA_BROKERS: kafka:9092"
+        }
+      ],
+      "from": "app:microservices/services/orders",
+      "id": "config:app:microservices/services/orders->queue:microservices/compose/kafka",
+      "kind": "config",
+      "labels": [
+        "KAFKA_BROKERS"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "queue:microservices/compose/kafka"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 35,
+          "root": "microservices",
+          "snippet": "REDIS_URL: redis://cache:6379/0"
+        }
+      ],
+      "from": "app:microservices/services/payments",
+      "id": "config:app:microservices/services/payments->cache:microservices/compose/cache",
+      "kind": "config",
+      "labels": [
+        "REDIS_URL"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "cache:microservices/compose/cache"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 34,
+          "root": "microservices",
+          "snippet": "KAFKA_BOOTSTRAP: kafka:9092"
+        }
+      ],
+      "from": "app:microservices/services/payments",
+      "id": "config:app:microservices/services/payments->queue:microservices/compose/kafka",
+      "kind": "config",
+      "labels": [
+        "KAFKA_BOOTSTRAP"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "queue:microservices/compose/kafka"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 17,
+          "root": "microservices",
+          "snippet": "VITE_API_URL: http://gateway:80"
+        }
+      ],
+      "from": "app:microservices/web",
+      "id": "config:app:microservices/web->gateway:microservices/compose/gateway",
+      "kind": "config",
+      "labels": [
+        "VITE_API_URL"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "gateway:microservices/compose/gateway"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 41,
+          "root": "microservices",
+          "snippet": "build: ./services/notifications"
+        }
+      ],
+      "from": "ctr:microservices/compose/notifications",
+      "id": "deployment:ctr:microservices/compose/notifications->app:microservices/services/notifications",
+      "kind": "deployment",
+      "labels": [
+        "runs"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "app:microservices/services/notifications"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 46,
+          "root": "microservices",
+          "snippet": "- kafka"
+        }
+      ],
+      "from": "ctr:microservices/compose/notifications",
+      "id": "deployment:ctr:microservices/compose/notifications->queue:microservices/compose/kafka",
+      "kind": "deployment",
+      "labels": [
+        "starts after (depends_on)"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "queue:microservices/compose/kafka"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 19,
+          "root": "microservices",
+          "snippet": "build:"
+        }
+      ],
+      "from": "ctr:microservices/compose/orders",
+      "id": "deployment:ctr:microservices/compose/orders->app:microservices/services/orders",
+      "kind": "deployment",
+      "labels": [
+        "runs"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "app:microservices/services/orders"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 25,
+          "root": "microservices",
+          "snippet": "- orders-db"
+        }
+      ],
+      "from": "ctr:microservices/compose/orders",
+      "id": "deployment:ctr:microservices/compose/orders->database:microservices/compose/orders-db",
+      "kind": "deployment",
+      "labels": [
+        "starts after (depends_on)"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "database:microservices/compose/orders-db"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 26,
+          "root": "microservices",
+          "snippet": "- kafka"
+        }
+      ],
+      "from": "ctr:microservices/compose/orders",
+      "id": "deployment:ctr:microservices/compose/orders->queue:microservices/compose/kafka",
+      "kind": "deployment",
+      "labels": [
+        "starts after (depends_on)"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "queue:microservices/compose/kafka"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 32,
+          "root": "microservices",
+          "snippet": "build: ./services/payments"
+        }
+      ],
+      "from": "ctr:microservices/compose/payments",
+      "id": "deployment:ctr:microservices/compose/payments->app:microservices/services/payments",
+      "kind": "deployment",
+      "labels": [
+        "runs"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "app:microservices/services/payments"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 39,
+          "root": "microservices",
+          "snippet": "- cache"
+        }
+      ],
+      "from": "ctr:microservices/compose/payments",
+      "id": "deployment:ctr:microservices/compose/payments->cache:microservices/compose/cache",
+      "kind": "deployment",
+      "labels": [
+        "starts after (depends_on)"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "cache:microservices/compose/cache"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 38,
+          "root": "microservices",
+          "snippet": "- kafka"
+        }
+      ],
+      "from": "ctr:microservices/compose/payments",
+      "id": "deployment:ctr:microservices/compose/payments->queue:microservices/compose/kafka",
+      "kind": "deployment",
+      "labels": [
+        "starts after (depends_on)"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "queue:microservices/compose/kafka"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 13,
+          "root": "microservices",
+          "snippet": "build: ./web"
+        }
+      ],
+      "from": "ctr:microservices/compose/web",
+      "id": "deployment:ctr:microservices/compose/web->app:microservices/web",
+      "kind": "deployment",
+      "labels": [
+        "runs"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "app:microservices/web"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 10,
+          "root": "microservices",
+          "snippet": "- orders"
+        }
+      ],
+      "from": "gateway:microservices/compose/gateway",
+      "id": "deployment:gateway:microservices/compose/gateway->ctr:microservices/compose/orders",
+      "kind": "deployment",
+      "labels": [
+        "starts after (depends_on)"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "ctr:microservices/compose/orders"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 11,
+          "root": "microservices",
+          "snippet": "- payments"
+        }
+      ],
+      "from": "gateway:microservices/compose/gateway",
+      "id": "deployment:gateway:microservices/compose/gateway->ctr:microservices/compose/payments",
+      "kind": "deployment",
+      "labels": [
+        "starts after (depends_on)"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "ctr:microservices/compose/payments"
+    },
+    {
+      "annotatedBy": "analyst",
+      "confidence": "confirmed",
+      "dataDescription": "GET /api/orders/{id}: order details for the notification.",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 44,
+          "root": "microservices",
+          "snippet": "ORDERS_API: http://orders:3000"
+        },
+        {
+          "extractor": "scanner:clients:http",
+          "file": "services/notifications/main.go",
+          "line": 24,
+          "root": "microservices",
+          "snippet": "resp, err := http.Get(os.Getenv(\"ORDERS_API\") + \"/api/orders/\" + string(msg.Key))"
+        }
+      ],
+      "from": "app:microservices/services/notifications",
+      "id": "runtime-call:app:microservices/services/notifications->app:microservices/services/orders",
+      "kind": "runtime-call",
+      "labels": [
+        "ORDERS_API /api/orders/:param"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "protocol": "HTTP",
+      "to": "app:microservices/services/orders"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 43,
+          "root": "microservices",
+          "snippet": "KAFKA_BROKERS: kafka:9092"
+        },
+        {
+          "extractor": "scanner:clients:env",
+          "file": "services/notifications/main.go",
+          "line": 15,
+          "root": "microservices",
+          "snippet": "Brokers: strings.Split(os.Getenv(\"KAFKA_BROKERS\"), \",\"),"
+        }
+      ],
+      "from": "app:microservices/services/notifications",
+      "id": "runtime-call:app:microservices/services/notifications->queue:microservices/compose/kafka",
+      "kind": "runtime-call",
+      "labels": [
+        "KAFKA_BROKERS",
+        "broker connection"
+      ],
+      "mode": "async",
+      "origin": "scanner",
+      "protocol": "Kafka",
+      "to": "queue:microservices/compose/kafka"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 22,
+          "root": "microservices",
+          "snippet": "DATABASE_URL: postgres://***:***@orders-db:5432/orders"
+        },
+        {
+          "extractor": "scanner:clients:import",
+          "file": "services/orders/src/db/pool.js",
+          "line": 1,
+          "root": "microservices",
+          "snippet": "import pg from 'pg';"
+        },
+        {
+          "extractor": "scanner:clients:env",
+          "file": "services/orders/src/db/pool.js",
+          "line": 3,
+          "root": "microservices",
+          "snippet": "export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });"
+        }
+      ],
+      "from": "app:microservices/services/orders",
+      "id": "runtime-call:app:microservices/services/orders->database:microservices/compose/orders-db",
+      "kind": "runtime-call",
+      "labels": [
+        "DATABASE_URL"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "protocol": "PostgreSQL",
+      "to": "database:microservices/compose/orders-db"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 23,
+          "root": "microservices",
+          "snippet": "KAFKA_BROKERS: kafka:9092"
+        },
+        {
+          "extractor": "scanner:clients:env",
+          "file": "services/orders/src/events/publisher.js",
+          "line": 3,
+          "root": "microservices",
+          "snippet": "const kafka = new Kafka({ clientId: 'orders', brokers: process.env.KAFKA_BROKERS.split(',') });"
+        }
+      ],
+      "from": "app:microservices/services/orders",
+      "id": "runtime-call:app:microservices/services/orders->queue:microservices/compose/kafka",
+      "kind": "runtime-call",
+      "labels": [
+        "KAFKA_BROKERS",
+        "broker connection"
+      ],
+      "mode": "async",
+      "origin": "scanner",
+      "protocol": "Kafka",
+      "to": "queue:microservices/compose/kafka"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 35,
+          "root": "microservices",
+          "snippet": "REDIS_URL: redis://cache:6379/0"
+        },
+        {
+          "extractor": "scanner:clients:import",
+          "file": "services/payments/app/cache.py",
+          "line": 3,
+          "root": "microservices",
+          "snippet": "import redis"
+        },
+        {
+          "extractor": "scanner:clients:env",
+          "file": "services/payments/app/cache.py",
+          "line": 5,
+          "root": "microservices",
+          "snippet": "client = redis.from_url(os.environ[\"REDIS_URL\"])"
+        }
+      ],
+      "from": "app:microservices/services/payments",
+      "id": "runtime-call:app:microservices/services/payments->cache:microservices/compose/cache",
+      "kind": "runtime-call",
+      "labels": [
+        "REDIS_URL"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "protocol": "Redis",
+      "to": "cache:microservices/compose/cache"
+    },
+    {
+      "annotatedBy": "analyst",
+      "confidence": "confirmed",
+      "dataDescription": "Charge request with amount (cents) and currency; authenticated with STRIPE_API_KEY.",
+      "evidence": [
+        {
+          "extractor": "scanner:clients:http",
+          "file": "services/payments/app/stripe_client.py",
+          "line": 8,
+          "root": "microservices",
+          "snippet": "return requests.post("
+        }
+      ],
+      "from": "app:microservices/services/payments",
+      "id": "runtime-call:app:microservices/services/payments->ext:stripe",
+      "kind": "runtime-call",
+      "labels": [
+        "/v1/charges"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "protocol": "HTTP",
+      "to": "ext:stripe"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 34,
+          "root": "microservices",
+          "snippet": "KAFKA_BOOTSTRAP: kafka:9092"
+        },
+        {
+          "extractor": "scanner:clients:env",
+          "file": "services/payments/app/producer.py",
+          "line": 5,
+          "root": "microservices",
+          "snippet": "producer = AIOKafkaProducer(bootstrap_servers=os.environ[\"KAFKA_BOOTSTRAP\"])"
+        }
+      ],
+      "from": "app:microservices/services/payments",
+      "id": "runtime-call:app:microservices/services/payments->queue:microservices/compose/kafka",
+      "kind": "runtime-call",
+      "labels": [
+        "KAFKA_BOOTSTRAP",
+        "broker connection"
+      ],
+      "mode": "async",
+      "origin": "scanner",
+      "protocol": "Kafka",
+      "to": "queue:microservices/compose/kafka"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 17,
+          "root": "microservices",
+          "snippet": "VITE_API_URL: http://gateway:80"
+        },
+        {
+          "extractor": "scanner:clients:http",
+          "file": "web/src/api.js",
+          "line": 4,
+          "root": "microservices",
+          "snippet": "const res = await fetch(`${API_URL}/api/orders`);"
+        }
+      ],
+      "from": "app:microservices/web",
+      "id": "runtime-call:app:microservices/web->gateway:microservices/compose/gateway",
+      "kind": "runtime-call",
+      "labels": [
+        "VITE_API_URL /api/orders"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "protocol": "HTTP",
+      "to": "gateway:microservices/compose/gateway"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 18,
+          "root": "microservices",
+          "snippet": "orders:"
+        },
+        {
+          "extractor": "scanner:runtime:nginx",
+          "file": "gateway/nginx.conf",
+          "line": 6,
+          "root": "microservices",
+          "snippet": "proxy_pass http://orders:3000;"
+        }
+      ],
+      "from": "gateway:microservices/compose/gateway",
+      "id": "runtime-call:gateway:microservices/compose/gateway->app:microservices/services/orders",
+      "kind": "runtime-call",
+      "labels": [
+        "/api/orders"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "protocol": "HTTP",
+      "to": "app:microservices/services/orders"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 31,
+          "root": "microservices",
+          "snippet": "payments:"
+        },
+        {
+          "extractor": "scanner:runtime:nginx",
+          "file": "gateway/nginx.conf",
+          "line": 9,
+          "root": "microservices",
+          "snippet": "proxy_pass http://payments:8000;"
+        }
+      ],
+      "from": "gateway:microservices/compose/gateway",
+      "id": "runtime-call:gateway:microservices/compose/gateway->app:microservices/services/payments",
+      "kind": "runtime-call",
+      "labels": [
+        "/api/payments"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "protocol": "HTTP",
+      "to": "app:microservices/services/payments"
+    }
+  ],
+  "risks": [
+    {
+      "category": "security",
+      "components": [
+        "app:microservices/services/orders"
+      ],
+      "confidence": "confirmed",
+      "detail": "POST /api/orders stores req.body.totalCents as sent by the browser; nothing recomputes it from the items, so a client can create an order for any amount, and payments charges exactly that.",
+      "evidence": [
+        {
+          "file": "services/orders/src/routes/orders.js",
+          "line": 14,
+          "root": "microservices",
+          "snippet": "const { rows } = await pool.query('INSERT INTO orders(total_cents) VALUES ($1) RETURNING *', [req.body.totalCents]);"
+        }
+      ],
+      "fix": "Send item ids and quantities, and compute the total on the server from the catalogue prices.",
+      "id": "AGENT-CLIENT-SETS-PRICE:order-total-is-taken-from-the-client",
+      "origin": "analyst",
+      "rule": "AGENT-CLIENT-SETS-PRICE",
+      "severity": "high",
+      "title": "Order total is taken from the client",
+      "why": "Prices and totals sent by the client can be changed with a proxy or the browser console. Trusting them turns the checkout into a discount form."
+    },
+    {
+      "category": "security",
+      "components": [
+        "app:microservices/services/orders",
+        "gateway:microservices/compose/gateway"
+      ],
+      "confidence": "confirmed",
+      "detail": "Neither the gateway nor orders checks who is calling: anyone who reaches the gateway can list every order (GET /api/orders) and create new ones.",
+      "evidence": [
+        {
+          "file": "services/orders/src/index.js",
+          "line": 6,
+          "root": "microservices",
+          "snippet": "app.use('/api', ordersRouter);"
+        },
+        {
+          "file": "gateway/nginx.conf",
+          "line": 5,
+          "root": "microservices",
+          "snippet": "location /api/orders {"
+        }
+      ],
+      "fix": "Authenticate at the gateway (or with an Express middleware before the router) and scope GET /api/orders to the caller.",
+      "id": "AGENT-NO-AUTHENTICATION:order-endpoints-have-no-authentication",
+      "origin": "analyst",
+      "rule": "AGENT-NO-AUTHENTICATION",
+      "severity": "high",
+      "title": "Order endpoints have no authentication",
+      "why": "Without authentication every customer's orders are public, and anyone can create orders that payments will charge."
+    },
+    {
+      "category": "reliability",
+      "components": [
+        "app:microservices/services/payments",
+        "ext:stripe"
+      ],
+      "confidence": "confirmed",
+      "detail": "consume() charges every order.created message it reads, and charge() posts to Stripe without an Idempotency-Key or a check for an earlier payment. Kafka delivers at least once.",
+      "evidence": [
+        {
+          "file": "services/payments/app/consumer.py",
+          "line": 13,
+          "root": "microservices",
+          "snippet": "result = charge(msg.value)"
+        },
+        {
+          "file": "services/payments/app/stripe_client.py",
+          "line": 8,
+          "root": "microservices",
+          "snippet": "return requests.post("
+        }
+      ],
+      "fix": "Send an Idempotency-Key derived from the order id with the Stripe request, and record processed order ids before publishing payment.completed.",
+      "id": "AGENT-NON-IDEMPOTENT-CHARGE:a-redelivered-order.created-charges-the-customer-again",
+      "origin": "analyst",
+      "rule": "AGENT-NON-IDEMPOTENT-CHARGE",
+      "severity": "high",
+      "title": "A redelivered order.created charges the customer again",
+      "why": "After a consumer restart or a rebalance, messages are delivered again: each one becomes another charge on the customer's card."
+    },
+    {
+      "category": "security",
+      "components": [
+        "ctr:microservices/compose/orders",
+        "app:microservices/services/orders"
+      ],
+      "confidence": "confirmed",
+      "detail": "Password embedded in a postgres:// connection string.",
+      "evidence": [
+        {
+          "extractor": "scanner:hygiene:sec-secret-literal",
+          "file": "docker-compose.yml",
+          "line": 22,
+          "root": "microservices",
+          "snippet": "DATABASE_URL: postgres://***:***@orders-db:5432/orders"
+        }
+      ],
+      "fix": "Reference a variable instead (`${DB_PASSWORD}`, a Kubernetes Secret, a secret manager) and rotate the value if it was ever used outside a laptop.",
+      "id": "SEC-SECRET-LITERAL:microservices/docker-compose.yml:22",
+      "origin": "scanner",
+      "rule": "SEC-SECRET-LITERAL",
+      "severity": "high",
+      "title": "Password or secret written in a versioned file",
+      "why": "A password, key or token is a literal value in a file that is committed. It leaks with the repository and is usually reused beyond development."
+    },
+    {
+      "category": "security",
+      "components": [
+        "database:microservices/compose/orders-db"
+      ],
+      "confidence": "confirmed",
+      "detail": "`POSTGRES_PASSWORD` is set to a literal value.",
+      "evidence": [
+        {
+          "extractor": "scanner:hygiene:sec-secret-literal",
+          "file": "docker-compose.yml",
+          "line": 30,
+          "root": "microservices",
+          "snippet": "POSTGRES_PASSWORD: ***"
+        }
+      ],
+      "fix": "Reference a variable instead (`${DB_PASSWORD}`, a Kubernetes Secret, a secret manager) and rotate the value if it was ever used outside a laptop.",
+      "id": "SEC-SECRET-LITERAL:microservices/docker-compose.yml:30",
+      "origin": "scanner",
+      "rule": "SEC-SECRET-LITERAL",
+      "severity": "high",
+      "title": "Password or secret written in a versioned file",
+      "why": "A password, key or token is a literal value in a file that is committed. It leaks with the repository and is usually reused beyond development."
+    },
+    {
+      "category": "security",
+      "components": [
+        "app:microservices/services/notifications"
+      ],
+      "confidence": "confirmed",
+      "detail": "The final stage (`FROM gcr.io/distroless/base`) sets no USER.",
+      "evidence": [
+        {
+          "extractor": "scanner:hygiene:sec-container-root",
+          "file": "services/notifications/Dockerfile",
+          "line": 6,
+          "root": "microservices",
+          "snippet": "FROM gcr.io/distroless/base"
+        }
+      ],
+      "fix": "Create an unprivileged user and add `USER <name>` to the final stage (or use a `:nonroot` base image).",
+      "id": "SEC-CONTAINER-ROOT:microservices/services/notifications/Dockerfile:6",
+      "origin": "scanner",
+      "rule": "SEC-CONTAINER-ROOT",
+      "severity": "medium",
+      "title": "Container image runs as root",
+      "why": "The final stage of the Dockerfile sets no non-root `USER`, so a compromise of the process gives root inside the container and eases escapes."
+    },
+    {
+      "category": "security",
+      "components": [
+        "app:microservices/services/orders"
+      ],
+      "confidence": "confirmed",
+      "detail": "The final stage (`FROM node:20-alpine`) sets no USER.",
+      "evidence": [
+        {
+          "extractor": "scanner:hygiene:sec-container-root",
+          "file": "services/orders/Dockerfile",
+          "line": 1,
+          "root": "microservices",
+          "snippet": "FROM node:20-alpine"
+        }
+      ],
+      "fix": "Create an unprivileged user and add `USER <name>` to the final stage (or use a `:nonroot` base image).",
+      "id": "SEC-CONTAINER-ROOT:microservices/services/orders/Dockerfile:1",
+      "origin": "scanner",
+      "rule": "SEC-CONTAINER-ROOT",
+      "severity": "medium",
+      "title": "Container image runs as root",
+      "why": "The final stage of the Dockerfile sets no non-root `USER`, so a compromise of the process gives root inside the container and eases escapes."
+    },
+    {
+      "category": "security",
+      "components": [
+        "app:microservices/services/payments"
+      ],
+      "confidence": "confirmed",
+      "detail": "The final stage (`FROM python:3.12-slim`) sets no USER.",
+      "evidence": [
+        {
+          "extractor": "scanner:hygiene:sec-container-root",
+          "file": "services/payments/Dockerfile",
+          "line": 1,
+          "root": "microservices",
+          "snippet": "FROM python:3.12-slim"
+        }
+      ],
+      "fix": "Create an unprivileged user and add `USER <name>` to the final stage (or use a `:nonroot` base image).",
+      "id": "SEC-CONTAINER-ROOT:microservices/services/payments/Dockerfile:1",
+      "origin": "scanner",
+      "rule": "SEC-CONTAINER-ROOT",
+      "severity": "medium",
+      "title": "Container image runs as root",
+      "why": "The final stage of the Dockerfile sets no non-root `USER`, so a compromise of the process gives root inside the container and eases escapes."
+    },
+    {
+      "category": "security",
+      "components": [
+        "app:microservices/web"
+      ],
+      "confidence": "confirmed",
+      "detail": "The final stage (`FROM node:20-alpine`) sets no USER.",
+      "evidence": [
+        {
+          "extractor": "scanner:hygiene:sec-container-root",
+          "file": "web/Dockerfile",
+          "line": 1,
+          "root": "microservices",
+          "snippet": "FROM node:20-alpine"
+        }
+      ],
+      "fix": "Create an unprivileged user and add `USER <name>` to the final stage (or use a `:nonroot` base image).",
+      "id": "SEC-CONTAINER-ROOT:microservices/web/Dockerfile:1",
+      "origin": "scanner",
+      "rule": "SEC-CONTAINER-ROOT",
+      "severity": "medium",
+      "title": "Container image runs as root",
+      "why": "The final stage of the Dockerfile sets no non-root `USER`, so a compromise of the process gives root inside the container and eases escapes."
+    },
+    {
+      "category": "operations",
+      "components": [
+        "app:microservices/services/notifications"
+      ],
+      "confidence": "confirmed",
+      "detail": "Base image `gcr.io/distroless/base` has no pinned tag.",
+      "evidence": [
+        {
+          "extractor": "scanner:hygiene:ops-image-unpinned",
+          "file": "services/notifications/Dockerfile",
+          "line": 6,
+          "root": "microservices",
+          "snippet": "FROM gcr.io/distroless/base"
+        }
+      ],
+      "fix": "Pin a version tag, or better a digest (`image@sha256:…`), and update it deliberately.",
+      "id": "OPS-IMAGE-UNPINNED:microservices/services/notifications/Dockerfile:6",
+      "origin": "scanner",
+      "rule": "OPS-IMAGE-UNPINNED",
+      "severity": "low",
+      "title": "Container image without a pinned version",
+      "why": "An image with no tag or `latest` changes under you: two builds of the same commit can run different software."
+    }
+  ],
+  "schemaVersion": "1.0",
+  "sourceHashes": {
+    "microservices/.github/workflows/deploy.yml": "e075b72c413f",
+    "microservices/docker-compose.yml": "cd0023562628",
+    "microservices/gateway/nginx.conf": "80067706e801",
+    "microservices/packages/shared/package.json": "8643ae738b69",
+    "microservices/packages/shared/src/index.js": "707bb7c2c1e1",
+    "microservices/services/notifications/Dockerfile": "3e0c6c0f8a2b",
+    "microservices/services/notifications/go.mod": "f115535b5bd3",
+    "microservices/services/notifications/main.go": "a567f4ba8d27",
+    "microservices/services/orders/Dockerfile": "eee75fd615c7",
+    "microservices/services/orders/package.json": "6860208f5e93",
+    "microservices/services/orders/src/db/pool.js": "086167ce3e83",
+    "microservices/services/orders/src/events/publisher.js": "c666feaab3cc",
+    "microservices/services/orders/src/index.js": "6b488e8aec7f",
+    "microservices/services/orders/src/routes/orders.js": "d7e2043695a1",
+    "microservices/services/payments/Dockerfile": "83d65d90b729",
+    "microservices/services/payments/app/cache.py": "8f88d1749355",
+    "microservices/services/payments/app/consumer.py": "15ccc5523e59",
+    "microservices/services/payments/app/main.py": "5ce1951c3441",
+    "microservices/services/payments/app/producer.py": "1bb8fe3467d8",
+    "microservices/services/payments/app/stripe_client.py": "d5e6b62a20fb",
+    "microservices/services/payments/requirements.txt": "edc52bd3d34e",
+    "microservices/web/Dockerfile": "1bab0f3c49a8",
+    "microservices/web/package.json": "c8842cda6514",
+    "microservices/web/src/api.js": "af3816baafbe"
+  },
+  "stats": {
+    "byLang": {
+      "doc": 1,
+      "docker": 4,
+      "go": 1,
+      "js": 7,
+      "json": 4,
+      "nginx": 1,
+      "other": 1,
+      "py": 6,
+      "yaml": 2
+    },
+    "facts": 90,
+    "files": 27
+  },
+  "unknowns": [
+    {
+      "evidence": [
+        {
+          "file": "services/payments/app/consumer.py",
+          "line": 9,
+          "root": "microservices",
+          "snippet": "async def consume():"
+        },
+        {
+          "file": "services/payments/Dockerfile",
+          "line": 6,
+          "root": "microservices",
+          "snippet": "CMD [\"uvicorn\", \"app.main:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8000\"]"
+        }
+      ],
+      "origin": "analyst",
+      "reason": "consume() is defined in app/consumer.py, but nothing in the FastAPI app (main.py) or the Dockerfile CMD starts it. It may run as a separate, undeclared process, or not at all.",
+      "subject": "payments: who starts the Kafka consumer?"
+    }
+  ],
+  "validation": {
+    "downgraded": [],
+    "droppedEvidence": [],
+    "orphanAnnotations": [],
+    "rejected": [],
+    "rules": "E1 E2 E3 C1 C2 C3 R1 R2 P1 D1 F1 K1 K2",
+    "schemaErrors": [],
+    "summary": {
+      "byConfidence": {
+        "confirmed": 56
+      },
+      "components": 21,
+      "downgraded": 0,
+      "droppedEvidence": 0,
+      "flows": 5,
+      "rejected": 0,
+      "relations": 35,
+      "relocatedEvidence": 0,
+      "schemaErrors": 0
+    },
+    "suppressed": [],
+    "warnings": []
+  }
+}

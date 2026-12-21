@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Is my request out of scope?
+    url: https://github.com/mizabelgd/skills/blob/main/SCOPE.md
+    about: The bar every issue must clear, and the requests this collection has already decided not to take.
+  - name: How to write a good report
+    url: https://github.com/mizabelgd/skills/blob/main/CONTRIBUTING.md
+    about: Where each request goes, and what to include.

@@ -1,0 +1,66 @@
+name: Bug
+description: A skill did the wrong thing in a real session. One bug per issue.
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep it short and put the reproduction first. If an agent wrote this for you, cut it down to the reproduction before you post. See [CONTRIBUTING.md](https://github.com/mizabelgd/skills/blob/main/CONTRIBUTING.md).
+
+        A detector that missed something, or found something that isn't there, has its own form. Skills in `skills/deprecated/` are not maintained, and `skills/misc/` only gets fixes for breakage (see [SCOPE.md](https://github.com/mizabelgd/skills/blob/main/SCOPE.md#by-category)). Installer problems with `npx skills` belong at skills.sh.
+
+        **Remove secrets and personal data** from everything you paste.
+  - type: input
+    id: skill
+    attributes:
+      label: Skill
+      description: Which skill, e.g. `archimaps`.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: The plugin version, the CLI version (`node scripts/archimaps.mjs --help` for Archimaps), or the commit SHA you installed from. Many bugs are already fixed on `main`.
+      placeholder: 0.1.0, or 4588b32
+    validations:
+      required: true
+  - type: input
+    id: harness
+    attributes:
+      label: Agent and version
+      description: e.g. Claude Code 2.3.1, Codex CLI 0.40, Gemini CLI, Cursor. Say how you installed (plugin, `npx skills` or `gemini skills install`), and your Node version.
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model and effort
+      description: e.g. Opus, high effort. Roughly how full was the context when it happened? Write "n/a" if the bug is in a script's own output.
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The request you made, the smallest steps that show the bug, and what the skill did. For Archimaps, include the smallest repository layout that reproduces it. Paste the relevant part of the session or the command output.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: What the skill should have done instead, and which line of the SKILL.md or reference file (if any) says so.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: This issue is about one problem.
+          required: true
+        - label: I searched open and closed issues for a duplicate.
+          required: true
+        - label: What I pasted contains no secrets or personal data.
+          required: true

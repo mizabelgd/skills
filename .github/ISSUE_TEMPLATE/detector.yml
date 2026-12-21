@@ -1,0 +1,64 @@
+name: Detector miss or false positive
+description: Archimaps missed a component, relation, entity or risk, or reported one that isn't there.
+labels: [detector, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ecosystem coverage is in scope (see [SCOPE.md](https://github.com/mizabelgd/skills/blob/main/SCOPE.md#archimaps)), and this is the easiest contribution to accept. A minimal snippet is worth more than a description.
+
+        Archimaps never links components without evidence. If the evidence lives outside the files (a wiki, a person's head), use `declare` in `.archimaps/config.json` instead of opening an issue.
+
+        **Remove secrets and personal data** from every snippet.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - Missed (should have been found)
+        - False positive (found but isn't there)
+        - Wrong (found, but with the wrong kind, target or confidence)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Archimaps version or commit
+      description: From `node scripts/archimaps.mjs --help`, or the commit SHA you installed from.
+      placeholder: 0.1.0, or 4588b32
+    validations:
+      required: true
+  - type: input
+    id: ecosystem
+    attributes:
+      label: Ecosystem
+      description: The language, framework, client library or IaC type, with its version.
+      placeholder: e.g. NestJS 10 + @nestjs/microservices (Kafka), Helm 3, Terraform AWS provider 5
+    validations:
+      required: true
+  - type: textarea
+    id: snippet
+    attributes:
+      label: Minimal snippet
+      description: The smallest file (manifest, compose, route, client call, migration…) that shows it, with its path in the repository. Several short files are fine.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected fact
+      description: What Archimaps should report (or not report), in the terms of GLOSSARY.md, e.g. "relation `orders` → `payments`, kind `http`, evidence `src/client.ts:12`". Paste what it reported instead, from `query` or `model.json`.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: This issue is about one detector problem.
+          required: true
+        - label: I searched open and closed issues for a duplicate.
+          required: true
+        - label: The snippet contains no secrets or personal data.
+          required: true

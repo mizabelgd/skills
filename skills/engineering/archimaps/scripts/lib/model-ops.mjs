@@ -1,0 +1,280 @@
+// Architecture Model operations: overlay merge, declared config, changelog, staleness.
+import fs from 'node:fs';
+import path from 'node:path';
+import { mergeEvidence, sha1, byId, uniq, slug } from './util.mjs';
+import { RULES } from './risk-rules.mjs';
+import { makeEvidenceChecker } from './validate.mjs';
+
+const UNIT_KINDS = ['service', 'frontend', 'application', 'library', 'function'];
+
+/**
+ * Merge the deterministic base model with the analyst overlay (.archimaps/analysis.json)
+ * and the user's declarations (.archimaps/config.json).
+ */
+export function mergeModel(base, overlay = null, config = null) {
+  const model = structuredClone(base);
+  const notes = { suppressed: [], orphanAnnotations: [], unevidencedAnnotations: [], declared: 0, analystComponents: 0, analystRelations: 0, analystFlows: 0, analystRisks: 0 };
+  model.risks ||= [];
+  const comps = new Map(model.components.map((c) => [c.id, c]));
+  const rels = new Map(model.relations.map((r) => [r.id, r]));
+
+  if (overlay) {
+    if (overlay.project?.description) model.project.description = overlay.project.description;
+    for (const s of overlay.suppress || []) {
+      if (!s?.id || !s.reason) continue;
+      const target = comps.get(s.id) || rels.get(s.id) || model.flows.find((f) => f.id === s.id) || model.risks.find((k) => k.id === s.id);
+      if (!target) continue;
+      comps.delete(s.id);
+      rels.delete(s.id);
+      model.flows = model.flows.filter((f) => f.id !== s.id);
+      model.risks = model.risks.filter((k) => k.id !== s.id);
+      notes.suppressed.push({ id: s.id, reason: s.reason, by: 'analyst' });
+    }
+    for (const c of overlay.components || []) {
+      if (!c?.id) continue;
+      const prev = comps.get(c.id);
+      if (prev) {
+        comps.set(c.id, { ...prev, ...c, evidence: mergeEvidence(prev.evidence, c.evidence || []), confidence: c.confidence || prev.confidence, origin: prev.origin, properties: { ...prev.properties, ...(c.properties || {}) } });
+      } else {
+        comps.set(c.id, { tech: [], properties: {}, ...c, evidence: c.evidence || [], origin: 'analyst' });
+        notes.analystComponents++;
+      }
+    }
+    for (const r of overlay.relations || []) {
+      if (!r?.from || !r?.to || !r?.kind) continue;
+      const id = r.id || `${r.kind}:${r.from}->${r.to}`;
+      const prev = rels.get(id);
+      if (prev) rels.set(id, { ...prev, ...r, id, evidence: mergeEvidence(prev.evidence, r.evidence || []), origin: prev.origin, labels: uniq([...(prev.labels || []), ...(r.labels || [])]) });
+      else {
+        rels.set(id, { mode: r.kind === 'async-message' ? 'async' : 'sync', ...r, id, evidence: r.evidence || [], origin: 'analyst' });
+        notes.analystRelations++;
+      }
+    }
+    for (const [id, ann] of Object.entries(overlay.annotations || {})) {
+      const target = comps.get(id) || rels.get(id);
+      if (!target) {
+        notes.orphanAnnotations.push(id);
+        continue;
+      }
+      for (const k of ['responsibilities', 'description', 'layer', 'dataDescription', 'name']) if (ann[k]) target[k] = ann[k];
+      if (ann.responsibilities && !(ann.evidence || []).length) notes.unevidencedAnnotations.push(id);
+      if (ann.tech) target.tech = uniq([...(target.tech || []), ...ann.tech]).sort();
+      if (ann.labels) target.labels = uniq([...(target.labels || []), ...ann.labels]);
+      if (ann.evidence) target.evidence = mergeEvidence(target.evidence, ann.evidence);
+      target.annotatedBy = 'analyst';
+    }
+    for (const f of overlay.flows || []) {
+      if (!f?.id) continue;
+      model.flows = model.flows.filter((x) => x.id !== f.id);
+      model.flows.push({ ...f, origin: 'analyst' });
+      notes.analystFlows++;
+    }
+    for (const u of overlay.unknowns || []) model.unknowns.push({ ...u, origin: 'analyst' });
+    for (const k of overlay.risks || []) {
+      if (!k || typeof k !== 'object') continue;
+      model.risks.push(analystRisk(k));
+      notes.analystRisks++;
+    }
+    for (const l of overlay.limitations || []) model.limitations.push(l);
+  }
+
+  if (config) {
+    for (const [id, name] of Object.entries(config.names || {})) if (comps.get(id)) comps.get(id).name = name;
+    for (const c of config.declare?.components || []) {
+      if (!c?.id || !c.name || !c.kind) continue;
+      const prev = comps.get(c.id);
+      if (prev) continue; // discovered items win over declarations
+      comps.set(c.id, { tech: [], ...c, evidence: c.evidence || [], confidence: 'declared', origin: 'declared', properties: { ...(c.properties || {}), declaredIn: '.archimaps/config.json' } });
+      notes.declared++;
+    }
+    for (const r of config.declare?.relations || []) {
+      if (!r?.from || !r?.to || !r?.kind) continue;
+      const id = r.id || `${r.kind}:${r.from}->${r.to}`;
+      if (rels.has(id)) continue;
+      rels.set(id, { mode: r.kind === 'async-message' ? 'async' : 'sync', ...r, id, evidence: r.evidence || [], confidence: 'declared', origin: 'declared' });
+      notes.declared++;
+    }
+  }
+
+  model.components = [...comps.values()].sort(byId);
+  model.relations = [...rels.values()].sort(byId);
+  model.flows.sort(byId);
+  model.limitations = uniq(model.limitations);
+  model.mergeNotes = notes;
+  return model;
+}
+
+/**
+ * An analyst risk in model form. A catalog rule keeps its catalog severity, category and texts (the
+ * analyst adds detail and evidence); any other rule is an `AGENT-…` risk described by the analyst.
+ */
+export function analystRisk(k) {
+  const catalog = RULES[k.rule];
+  const rule = catalog ? k.rule : `AGENT-${String(k.rule || '').replace(/^AGENT-/i, '').toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '') || slug(k.title || 'risk').toUpperCase()}`;
+  const out = {
+    id: k.id || `${rule}:${slug(k.title || '')}`,
+    rule,
+    severity: catalog ? catalog.severity : k.severity,
+    category: catalog ? catalog.category : k.category || 'architecture',
+    title: k.title || catalog?.title,
+    ...(k.detail ? { detail: k.detail } : {}),
+    why: k.why || catalog?.why,
+    fix: k.fix || catalog?.fix,
+    components: Array.isArray(k.components) ? k.components : [],
+    confidence: k.confidence || 'confirmed',
+    ...(k.rationale ? { rationale: k.rationale } : {}),
+    origin: 'analyst',
+    evidence: k.evidence || [],
+  };
+  for (const f of ['why', 'fix']) if (!out[f]) delete out[f];
+  return out;
+}
+
+/** Compute a changelog between the previous and the new model. */
+export function changelog(prev, next) {
+  if (!prev) return { firstRun: true };
+  const index = (list) => new Map((list || []).map((x) => [x.id, x]));
+  const out = { added: { components: [], relations: [] }, removed: { components: [], relations: [] }, changed: [] };
+  for (const [kind, key] of [['components', 'components'], ['relations', 'relations']]) {
+    const a = index(prev[key]);
+    const b = index(next[key]);
+    for (const id of b.keys()) if (!a.has(id)) out.added[kind].push(id);
+    for (const id of a.keys()) if (!b.has(id)) out.removed[kind].push(id);
+    for (const [id, x] of b) {
+      const y = a.get(id);
+      if (!y) continue;
+      for (const f of ['confidence', 'kind', 'parent', 'name']) if ((y[f] || null) !== (x[f] || null)) out.changed.push({ id, field: f, from: y[f] ?? null, to: x[f] ?? null });
+      const ta = (y.tech || []).join(',');
+      const tb = (x.tech || []).join(',');
+      if (ta !== tb) out.changed.push({ id, field: 'tech', from: y.tech || [], to: x.tech || [] });
+      const ia = (y.interfaces || []).map((i) => `${i.method} ${i.path}`).join('|');
+      const ib = (x.interfaces || []).map((i) => `${i.method} ${i.path}`).join('|');
+      if (ia !== ib) out.changed.push({ id, field: 'interfaces', from: (y.interfaces || []).length, to: (x.interfaces || []).length });
+    }
+  }
+  const n = out.added.components.length + out.added.relations.length + out.removed.components.length + out.removed.relations.length + out.changed.length;
+  out.summary = n ? `${out.added.components.length} component(s) and ${out.added.relations.length} relation(s) added, ${out.removed.components.length} component(s) and ${out.removed.relations.length} relation(s) removed, ${out.changed.length} change(s).` : 'No architectural changes.';
+  return out;
+}
+
+/** Source files of a component's directory (sorted), from the inventory: a cheap fingerprint of its shape. */
+function unitFiles(c, sourceFiles, roots) {
+  const root = c.root || roots[0].id;
+  const p = c.properties?.path;
+  if (!p) return null;
+  return (sourceFiles?.[root] || []).filter((f) => p === '.' || f === p || f.startsWith(p + '/')).sort();
+}
+
+/**
+ * Seal the overlay:
+ *  - canonicalize every evidence entry (fill missing snippets from the cited line, relocate ±3 lines,
+ *    re-redact), so later builds verify exactly what the analyst meant;
+ *  - hash every cited file, and fingerprint the file list of every annotated unit, so `stale` can tell
+ *    what changed.
+ * Returns { overlay, report } where report lists filled, relocated and unmatched evidence.
+ */
+export function sealOverlay(overlay, roots, baseDir, { baseModel = null, sourceFiles = null } = {}) {
+  const checker = makeEvidenceChecker({ roots, baseDir });
+  const report = { filled: [], relocated: [], unmatched: [] };
+  const multi = roots.length > 1;
+  const canon = (list, owner) =>
+    (list || []).map((e) => {
+      const out = checker.check(e, owner);
+      const loc = `${e.root ? e.root + '/' : ''}${e.file}:${e.line}`;
+      if (!out) {
+        report.unmatched.push({ owner, at: loc, snippet: e.snippet || null });
+        return e;
+      }
+      if (!e.snippet) report.filled.push({ owner, at: loc, snippet: out.snippet });
+      else if (out.line !== e.line) report.relocated.push({ owner, from: loc, to: out.line });
+      const { root, extractor, ...rest } = out;
+      return multi || e.root ? { root, ...rest } : rest;
+    });
+  const o = structuredClone(overlay);
+  for (const c of o.components || []) c.evidence = canon(c.evidence, c.id);
+  for (const r of o.relations || []) r.evidence = canon(r.evidence, r.id || `${r.kind}:${r.from}->${r.to}`);
+  for (const [id, a] of Object.entries(o.annotations || {})) if (a.evidence) a.evidence = canon(a.evidence, id);
+  for (const u of o.unknowns || []) if (u.evidence) u.evidence = canon(u.evidence, `unknown: ${u.subject}`);
+  for (const k of o.risks || []) k.evidence = canon(k.evidence, `risk: ${k.id || k.title}`);
+
+  const files = new Set();
+  const walkEv = (list) => (list || []).forEach((e) => files.add(`${e.root || roots[0].id}/${e.file}`));
+  for (const c of o.components || []) walkEv(c.evidence);
+  for (const r of o.relations || []) walkEv(r.evidence);
+  for (const a of Object.values(o.annotations || {})) walkEv(a.evidence);
+  for (const u of o.unknowns || []) walkEv(u.evidence);
+  for (const k of o.risks || []) walkEv(k.evidence);
+  const basedOn = {};
+  for (const key of [...files].sort()) {
+    const [rootId, ...rest] = key.split('/');
+    const root = roots.find((r) => r.id === rootId);
+    if (!root) continue;
+    try {
+      basedOn[key] = sha1(fs.readFileSync(path.resolve(baseDir, root.path, rest.join('/')), 'utf8'));
+    } catch {
+      basedOn[key] = null;
+    }
+  }
+  const basedOnUnits = {};
+  if (baseModel && sourceFiles) {
+    const annotated = new Set([...Object.keys(o.annotations || {}), ...(o.components || []).map((c) => c.id)]);
+    for (const c of baseModel.components) {
+      if (!annotated.has(c.id) || !UNIT_KINDS.includes(c.kind)) continue;
+      const list = unitFiles(c, sourceFiles, roots);
+      if (list) basedOnUnits[c.id] = { files: list.length, hash: sha1(list.join('\n')) };
+    }
+  }
+  delete o.basedOn;
+  delete o.basedOnUnits;
+  return { overlay: { ...o, basedOn, ...(Object.keys(basedOnUnits).length ? { basedOnUnits } : {}) }, report };
+}
+
+/**
+ * Report what the analyst should revisit after code changes:
+ *  - overlay items citing files whose content changed since sealing
+ *  - annotations / relations whose target ids no longer exist in the base model
+ *  - components added by the scanner since the last model (no annotations yet)
+ */
+export function staleReport(overlay, baseModel, prevModel, roots, baseDir, { sourceFiles = null } = {}) {
+  const report = { changedFiles: [], staleItems: [], reshapedUnits: [], orphanAnnotations: [], unevidencedAnnotations: [], newComponents: [], unannotatedServices: [] };
+  const now = {};
+  for (const key of Object.keys(overlay?.basedOn || {})) {
+    const [rootId, ...rest] = key.split('/');
+    const root = roots.find((r) => r.id === rootId);
+    let h = null;
+    try {
+      h = sha1(fs.readFileSync(path.resolve(baseDir, root.path, rest.join('/')), 'utf8'));
+    } catch {
+      h = null;
+    }
+    now[key] = h;
+    if (h !== overlay.basedOn[key]) report.changedFiles.push({ file: key, status: h === null ? 'deleted' : 'modified' });
+  }
+  const changed = new Set(report.changedFiles.map((f) => f.file));
+  const cites = (list) => (list || []).some((e) => changed.has(`${e.root || roots[0].id}/${e.file}`));
+  for (const c of overlay?.components || []) if (cites(c.evidence)) report.staleItems.push({ id: c.id, type: 'component' });
+  for (const r of overlay?.relations || []) if (cites(r.evidence)) report.staleItems.push({ id: r.id || `${r.kind}:${r.from}->${r.to}`, type: 'relation' });
+  for (const f of overlay?.flows || []) report.staleItems.push(...(f.steps || []).filter((s) => report.staleItems.some((x) => x.id === s)).map(() => ({ id: f.id, type: 'flow' })).slice(0, 1));
+  const ids = new Set([...baseModel.components.map((c) => c.id), ...baseModel.relations.map((r) => r.id), ...(overlay?.components || []).map((c) => c.id)]);
+  for (const id of Object.keys(overlay?.annotations || {})) if (!ids.has(id)) report.orphanAnnotations.push(id);
+  for (const [id, a] of Object.entries(overlay?.annotations || {})) if (cites(a.evidence)) report.staleItems.push({ id, type: 'annotation' });
+  for (const k of overlay?.risks || []) if (cites(k.evidence)) report.staleItems.push({ id: analystRisk(k).id, type: 'risk' });
+  if (prevModel) {
+    const prevIds = new Set(prevModel.components.map((c) => c.id));
+    report.newComponents = baseModel.components.filter((c) => !prevIds.has(c.id)).map((c) => ({ id: c.id, kind: c.kind, name: c.name }));
+  }
+  // Units whose set of source files changed (files added or removed) since sealing: their
+  // responsibilities may no longer be accurate even when no cited line moved.
+  if (sourceFiles)
+    for (const [id, was] of Object.entries(overlay?.basedOnUnits || {})) {
+      const c = baseModel.components.find((x) => x.id === id);
+      if (!c) continue;
+      const list = unitFiles(c, sourceFiles, roots) || [];
+      if (sha1(list.join('\n')) !== was.hash) report.reshapedUnits.push({ id, filesBefore: was.files, filesNow: list.length });
+    }
+  for (const [id, a] of Object.entries(overlay?.annotations || {})) if (a.responsibilities && !(a.evidence || []).length) report.unevidencedAnnotations.push(id);
+  const annotated = new Set(Object.keys(overlay?.annotations || {}));
+  report.unannotatedServices = baseModel.components.filter((c) => UNIT_KINDS.includes(c.kind) && !annotated.has(c.id)).map((c) => c.id);
+  report.needsAnalyst = Boolean(report.changedFiles.length || report.reshapedUnits.length || report.orphanAnnotations.length || report.newComponents.length || report.unannotatedServices.length);
+  return report;
+}

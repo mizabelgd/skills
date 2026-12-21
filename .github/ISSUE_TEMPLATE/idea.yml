@@ -1,0 +1,55 @@
+name: Idea or new skill
+description: A change to an existing skill grounded in a failure you saw, or a proposal for a new skill. One idea per issue.
+labels: [enhancement, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        An idea stays open only if it clears the bar in [`SCOPE.md`](https://github.com/mizabelgd/skills/blob/main/SCOPE.md):
+
+        1. **Observed failure**: it describes something that went wrong in a real session, not a hypothetical improvement.
+        2. **Fits the principles**: it isn't under [Already decided](https://github.com/mizabelgd/skills/blob/main/SCOPE.md#already-decided), it isn't better served by a setting, `declare` or `forbid`, and it isn't specific to one harness or one person's workflow.
+        3. **Works in any agent**, with only Node ≥ 18, Python 3 or a POSIX shell.
+
+        A new skill starts here, before any code, so we can agree it fits the collection.
+  - type: checkboxes
+    id: read-scope
+    attributes:
+      label: Before filing
+      options:
+        - label: I've read `SCOPE.md`, and this isn't under "Already decided".
+          required: true
+        - label: This issue is about one idea.
+          required: true
+        - label: I searched open and closed issues for a duplicate.
+          required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - Change to an existing skill
+        - New skill
+    validations:
+      required: true
+  - type: input
+    id: skill
+    attributes:
+      label: Skill
+      description: Which existing skill this changes, or a working name for the new one.
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What went wrong
+      description: The real session where the skill fell short, or the repeated task you did without one. What you ran, what the agent did, and why that was a problem. Include agent and model.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: Proposed change
+      description: The smallest change that fixes it. Describe it; don't paste a rewritten SKILL.md or a spec.
+    validations:
+      required: true

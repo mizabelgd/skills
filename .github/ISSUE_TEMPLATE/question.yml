@@ -1,0 +1,22 @@
+name: Question
+description: How do I…? Something in a skill's docs is unclear.
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the skill's `SKILL.md` and its `references/` first. If the answer was hard to find there, say where you looked: unclear docs are worth fixing.
+  - type: input
+    id: skill
+    attributes:
+      label: Skill
+      description: Which skill, e.g. `archimaps`.
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What you are trying to do, what you tried, and where you looked.
+    validations:
+      required: true

@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="Archimaps">
+<meta name="archimaps-generated" content="@@GENERATED@@">
+<meta name="archimaps-model" content="@@MODEL_HASH@@">
+<title>@@TITLE@@</title>
+<style>
+/*@@FONTS@@*/
+/*@@CSS@@*/
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand" title="Archimaps: give me a place to stand and I will map your system">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <path id="spiral" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d=""/>
+      <circle class="fulcrum" cx="16" cy="16" r="2.1"/>
+    </svg>
+    <div class="brand-text">
+      <span class="brand-name">archimaps</span>
+      <span class="brand-project" id="project-name"></span>
+    </div>
+  </div>
+  <nav class="views" role="tablist" aria-label="Perspectives">
+    <button role="tab" data-view="system">System Map</button>
+    <button role="tab" data-view="service">Service Map</button>
+    <button role="tab" data-view="dataflow">Data Flow</button>
+    <button role="tab" data-view="infra">Infrastructure</button>
+  </nav>
+  <div class="tools">
+    <div class="search">
+      <span class="search-icon" data-ui="search"></span>
+      <input id="search" type="search" placeholder="Search components, tech, files…" autocomplete="off" spellcheck="false" aria-label="Search">
+      <kbd class="search-kbd">/</kbd>
+      <ul id="search-results" class="search-results" role="listbox" hidden></ul>
+    </div>
+    <button class="icon-btn" id="btn-risks" title="Risks: security, architecture and operations problems found in the code (R)" hidden>
+      <span data-ui="shield"></span>
+      <span class="badge" id="risks-badge" hidden></span>
+    </button>
+    <button class="icon-btn" id="btn-ledger" title="Ledger: validation, unknowns, limitations, changes">
+      <span data-ui="ledger"></span>
+      <span class="badge" id="ledger-badge" hidden></span>
+    </button>
+    <button class="icon-btn" id="btn-motion" title="Animate data flow (M)" aria-pressed="true"><span data-ui="motion"></span></button>
+    <button class="icon-btn" id="btn-theme" title="Toggle light / dark (T)"><span data-ui="theme"></span></button>
+  </div>
+</header>
+
+<main class="stage">
+  <aside class="sidebar" id="sidebar">
+    <section class="panel-section" id="sec-view">
+      <h3 class="view-title" id="view-title"></h3>
+      <p class="view-desc" id="view-desc"></p>
+    </section>
+    <section class="panel-section" id="sec-flows" hidden>
+      <h3 class="section-title">Flows</h3>
+      <ul class="flow-list" id="flow-list"></ul>
+    </section>
+    <section class="panel-section">
+      <h3 class="section-title">Components</h3>
+      <ul class="filter-list" id="filter-kinds"></ul>
+    </section>
+    <section class="panel-section">
+      <h3 class="section-title">Confidence</h3>
+      <ul class="filter-list" id="filter-confidence"></ul>
+    </section>
+    <section class="panel-section">
+      <h3 class="section-title">Relations</h3>
+      <ul class="filter-list" id="filter-relations"></ul>
+    </section>
+    <section class="panel-section codex">
+      <h3 class="section-title">Model</h3>
+      <div id="stats"></div>
+      <div class="generated">Generated <span id="generated"></span></div>
+      <div class="generated" id="built-from" hidden></div>
+    </section>
+    <section class="panel-section">
+      <h3 class="section-title"><label for="editor-pick">Open code in</label></h3>
+      <select id="editor-pick" class="select"></select>
+      <p class="d-note small" id="editor-note"></p>
+    </section>
+  </aside>
+
+  <section class="canvas-wrap" id="canvas-wrap">
+    <div class="canvas-area" id="canvas-area">
+      <div class="canvas-top">
+        <nav class="crumbs" id="crumbs" aria-label="Navigation"></nav>
+        <div class="mode-banner" id="mode-banner" role="status" hidden></div>
+      </div>
+      <div id="cy" aria-label="Architecture map"></div>
+      <canvas id="ornaments" aria-hidden="true"></canvas>
+      <div class="seq" id="seq" hidden></div>
+      <div class="empty" id="empty" hidden>
+        <span data-ui="empty" data-size="56"></span>
+        <p id="empty-text">Nothing to draw for this perspective with the current filters.</p>
+      </div>
+    </div>
+    <footer class="canvas-bar" id="canvas-bar">
+      <div class="legend" id="legend">
+        <button class="legend-toggle" id="legend-toggle" aria-expanded="true" title="Show or hide the legend"><span data-ui="legend" data-size="15"></span>Legend</button>
+        <div class="legend-items" id="legend-items"></div>
+      </div>
+      <div class="canvas-controls">
+        <button class="icon-btn" id="zoom-in" title="Zoom in (+)"><span data-ui="plus"></span></button>
+        <button class="icon-btn" id="zoom-out" title="Zoom out (−)"><span data-ui="minus"></span></button>
+        <button class="icon-btn" id="zoom-fit" title="Fit to view (F)"><span data-ui="fit"></span></button>
+        <span class="ctl-sep" aria-hidden="true"></span>
+        <button class="icon-btn" id="relayout" title="Re-arrange (L)"><span data-ui="relayout"></span></button>
+        <button class="icon-btn" id="labels" title="Show relation labels" aria-pressed="false"><span data-ui="labels"></span></button>
+        <button class="icon-btn" id="risk-marks" title="Mark components that have open risks" aria-pressed="true" hidden><span data-ui="shield"></span></button>
+      </div>
+    </footer>
+  </section>
+
+  <aside class="details" id="details" aria-live="polite" hidden>
+    <button class="close" id="details-close" title="Close (Esc)"><span data-ui="close"></span></button>
+    <div id="details-body"></div>
+  </aside>
+</main>
+
+<dialog class="ledger" id="ledger">
+  <header>
+    <h2>Ledger</h2>
+    <nav class="ledger-tabs" id="ledger-tabs"></nav>
+    <button class="close" id="ledger-close" title="Close (Esc)"><span data-ui="close"></span></button>
+  </header>
+  <div class="ledger-body" id="ledger-body"></div>
+</dialog>
+
+<script type="application/json" id="archimaps-source">@@SOURCE@@</script>
+<script type="application/json" id="archimaps-data">@@DATA@@</script>
+<script>
+/*@@VENDOR@@*/
+</script>
+<script>
+/*@@ICONS@@*/
+</script>
+<script>
+/*@@GRAPH@@*/
+</script>
+<script>
+/*@@APP@@*/
+</script>
+</body>
+</html>

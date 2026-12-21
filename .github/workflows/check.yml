@@ -1,0 +1,35 @@
+name: Check
+
+# Runs the same gate as a contributor's machine: `npm test` checks the layout,
+# frontmatter, plugin manifest, README catalog and versions, then every skill's tests.
+# No `npm ci`: the repository has no dependencies (see AGENTS.md, "No install step").
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: npm test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 18 is the oldest Node the skills promise to run on; 22 is the current LTS.
+        node: [18, 22]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Test
+        run: npm test

@@ -1,0 +1,17 @@
+{
+  "name": "mizabelgd",
+  "owner": { "name": "Maria I G Duarte", "url": "https://github.com/mizabelgd" },
+  "metadata": {
+    "description": "Agent skills by Maria I G Duarte, starting with Archimaps: evidence-backed architecture discovery and interactive maps."
+  },
+  "plugins": [
+    {
+      "name": "mizabelgd-skills",
+      "source": "./",
+      "version": "0.1.0",
+      "description": "Agent skills collection: Archimaps (architecture discovery and interactive maps) and more.",
+      "category": "engineering",
+      "keywords": ["skills", "architecture", "discovery", "visualization"]
+    }
+  ]
+}

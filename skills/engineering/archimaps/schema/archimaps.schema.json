@@ -1,0 +1,598 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://archimaps.dev/schema/archimaps-1.0.json",
+  "title": "Archimaps Architecture Model",
+  "description": "Technology-independent, evidence-backed description of a software system. Rendered by Archimaps, but usable by any tool.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "project",
+    "components",
+    "relations",
+    "flows",
+    "unknowns",
+    "limitations"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "enum": [
+        "1.0"
+      ]
+    },
+    "project": {
+      "type": "object",
+      "required": [
+        "name",
+        "roots"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "roots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "path"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    "components": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/component"
+      }
+    },
+    "relations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/relation"
+      }
+    },
+    "flows": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/flow"
+      }
+    },
+    "unknowns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "subject",
+          "reason"
+        ],
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/evidence"
+            }
+          },
+          "related": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "origin": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "risks": {
+      "type": "array",
+      "description": "Engineering risks (security, architecture, reliability, operations, maintainability), worst first. Each cites evidence or the relations it was derived from.",
+      "items": {
+        "$ref": "#/definitions/risk"
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "changelog": {
+      "type": "object"
+    },
+    "validation": {
+      "type": "object"
+    },
+    "sourceHashes": {
+      "type": "object"
+    },
+    "stats": {
+      "type": "object"
+    },
+    "parseErrors": {
+      "type": "array"
+    },
+    "generator": {
+      "type": "object"
+    },
+    "source": {
+      "description": "Git provenance of each root at build time: the commit, its commit date, and how many files outside the output directory were uncommitted. Absent when no root is in git.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "root",
+          "commit",
+          "committedAt",
+          "uncommitted"
+        ],
+        "properties": {
+          "root": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "committedAt": {
+            "type": "string"
+          },
+          "uncommitted": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "definitions": {
+    "confidence": {
+      "type": "string",
+      "enum": [
+        "confirmed",
+        "inferred",
+        "unverified",
+        "declared"
+      ]
+    },
+    "origin": {
+      "type": "string",
+      "enum": [
+        "scanner",
+        "analyst",
+        "declared"
+      ]
+    },
+    "evidence": {
+      "type": "object",
+      "required": [
+        "file",
+        "line"
+      ],
+      "properties": {
+        "root": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "line": {
+          "type": "integer"
+        },
+        "endLine": {
+          "type": "integer"
+        },
+        "snippet": {
+          "type": "string"
+        },
+        "extractor": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "interface": {
+      "type": "object",
+      "required": [
+        "type",
+        "path"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "http",
+            "grpc",
+            "graphql",
+            "ws",
+            "cli",
+            "event",
+            "other"
+          ]
+        },
+        "method": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "framework": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/evidence"
+          }
+        }
+      }
+    },
+    "component": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "confidence",
+        "evidence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z-]+:.+"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "system",
+            "repo",
+            "application",
+            "service",
+            "frontend",
+            "module",
+            "library",
+            "database",
+            "cache",
+            "queue",
+            "topic",
+            "storage",
+            "external-api",
+            "gateway",
+            "container",
+            "cluster",
+            "function",
+            "job",
+            "environment",
+            "pipeline",
+            "unknown"
+          ]
+        },
+        "parent": {
+          "type": "string"
+        },
+        "root": {
+          "type": "string"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "tech": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "responsibilities": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "confidence": {
+          "$ref": "#/definitions/confidence"
+        },
+        "rationale": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/definitions/origin"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/evidence"
+          }
+        },
+        "evidenceMore": {
+          "type": "integer"
+        },
+        "interfaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/interface"
+          }
+        },
+        "dependencies": {
+          "type": "array"
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "tech": {
+                "type": "string"
+              },
+              "style": {
+                "type": "string",
+                "enum": [
+                  "table",
+                  "model",
+                  "collection"
+                ]
+              },
+              "owner": {
+                "type": "string"
+              },
+              "evidence": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/evidence"
+                }
+              }
+            }
+          }
+        },
+        "properties": {
+          "type": "object"
+        },
+        "stale": {
+          "type": "boolean"
+        }
+      }
+    },
+    "relation": {
+      "type": "object",
+      "required": [
+        "id",
+        "from",
+        "to",
+        "kind",
+        "confidence",
+        "evidence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "code-dependency",
+            "runtime-call",
+            "async-message",
+            "deployment",
+            "config"
+          ]
+        },
+        "protocol": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "sync",
+            "async"
+          ]
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "dataDescription": {
+          "type": "string"
+        },
+        "confidence": {
+          "$ref": "#/definitions/confidence"
+        },
+        "rationale": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/definitions/origin"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/evidence"
+          }
+        },
+        "evidenceMore": {
+          "type": "integer"
+        },
+        "stale": {
+          "type": "boolean"
+        }
+      }
+    },
+    "flow": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "steps",
+        "confidence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "confidence": {
+          "$ref": "#/definitions/confidence"
+        },
+        "origin": {
+          "$ref": "#/definitions/origin"
+        },
+        "rationale": {
+          "type": "string"
+        }
+      }
+    },
+    "risk": {
+      "type": "object",
+      "required": [
+        "id",
+        "rule",
+        "severity",
+        "category",
+        "title",
+        "components",
+        "confidence",
+        "origin",
+        "evidence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string",
+          "description": "A catalog rule (SEC-…, ARCH-…, OPS-…) or AGENT-… for a risk the analyst described."
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "category": {
+          "enum": [
+            "security",
+            "architecture",
+            "reliability",
+            "operations",
+            "maintainability"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        },
+        "fix": {
+          "type": "string"
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "relations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "confidence": {
+          "$ref": "#/definitions/confidence"
+        },
+        "rationale": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/evidence"
+          }
+        },
+        "accepted": {
+          "type": "object",
+          "required": [
+            "reason"
+          ],
+          "properties": {
+            "reason": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}
