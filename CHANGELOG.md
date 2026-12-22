@@ -1,5 +1,30 @@
 # mizabelgd-skills
 
+## 0.2.0
+
+### Minor Changes
+
+- **archimaps:** explains the implementation, not only the architecture. The analyst now writes, always with file:line evidence:
+  - a **guide**: overview, how to read each perspective, concepts, decisions, where to change what, what to read first;
+  - **business areas** that group files across folders; the imports between them are measured from the code;
+  - **use cases** followed step by step through the code, and the **lifecycles** of entities with states;
+  - **rules** the code enforces, **cautions** for whoever changes it, and what each environment variable is for.
+
+  New validation rules G1, U1, A1 and L1 check them; `seal` and `stale` track them; `build` prints what is still `missing`.
+- **archimaps:** the map shows it in the existing design. The Guide opens beside the diagram (`G`). A single application unfolds into its modules in the System Map, with the number of imports on each line and the module that reaches each store or API. The Service Map switches between areas and modules, and opens nested modules. Data Flow draws use cases as lanes per module, the tables with their foreign keys, and lifecycles. Panels list rules, cautions, key files and environment variables.
+- **archimaps:** modules are found recursively, so a monolith is no longer one or two boxes. Full-stack Next.js, Nuxt and SvelteKit projects are applications, not frontends. Next.js pages and Server Actions are endpoints. Foreign keys are read from SQL, Prisma, Drizzle, SQLAlchemy and Django.
+- **archimaps:** requests and sequence diagrams are one click away. Data Flow lists every request beside the use cases and flows, writes first, with a filter. Each one opens as a sequence diagram, and a switch on the canvas shows it on the map. A single application opens Data Flow on its first use case. Search also finds requests, use cases and flows.
+- **archimaps:** a request is traced per handler, through the files its imports reach (`interfaces[].trace`), so two endpoints of one module no longer share everything they trigger. `query endpoint` lists those files, and `open --request "POST /path"` opens the sequence.
+- **archimaps:** `query usecases [term]`, `query guide`, `query env [component]` and `open --usecase <id>`. `architecture.md` and `brief` carry the new content.
+- **Breaking:** **archimaps:** in `model.json`, `properties.keyFiles` is a list of `{ file, importedBy, entry? }` instead of a list of paths, and a managed database is a `database` component instead of an `external-api`. Run `archimaps run` to rebuild a committed model.
+
+### Patch Changes
+
+- **archimaps:** credentials in `.env` files that git ignores are no longer reported as committed. Test files and samples no longer raise secret literals, though known token formats still count.
+- **archimaps:** evidence from a `.env` file keeps the variable's name only. Hosts from an uncommitted `.env` no longer reach the model or the map.
+- **archimaps:** calls to a route of the same unit are no longer reported as unknown, and test imports no longer count as dependencies.
+- **archimaps:** the first step of a walkthrough opened from a link no longer says "Not drawn in this perspective" when it is drawn, and a selected component is centered in the space the panel leaves.
+
 ## 0.1.0
 
 First public release, with one skill: **archimaps**.

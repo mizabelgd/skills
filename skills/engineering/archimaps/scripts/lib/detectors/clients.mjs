@@ -226,6 +226,7 @@ export default {
           let arg = m[1];
           if (arg.replace(/[\s{(]/g, '') === '') arg += ' ' + code.slice(i + 1, i + 3).join(' ').trim();
           arg = arg.slice(0, 240).trim();
+          if (/new\s+URL\(/.test(l) && /^['"`]\//.test(arg)) continue; // builds a same-origin address (a redirect, a link); it calls nothing
           const lit = arg.match(/^f?['"`]([^'"`]*)['"`]?/) || arg.match(/(?:url\s*=\s*|baseUrl\s*=\s*)["']([^"']+)/i);
           let url = null;
           let rpath = null;
@@ -233,7 +234,7 @@ export default {
           if (s) {
             const ep = parseEndpoint(s.replace(/\$\{[^}]*\}|\{[^}]*\}/g, (x) => (/^\$?\{\s*[A-Z_]+\s*\}$/.test(x) ? x : 'x')));
             if (ep && !ep.host.includes('${') && !ep.host.startsWith('{')) url = ep;
-            else if (s.startsWith('/')) rpath = s.replace(/\$\{[^}]*\}/g, ':param');
+            else if (s.startsWith('/')) rpath = s.replace(/\$\{[^}]*\}/g, ':param').replace(/\$\{[^}]*$/, '');
           }
           const env = envNamesIn(arg);
           for (const id of arg.match(/[A-Za-z_][\w]*/g) || []) {

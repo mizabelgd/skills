@@ -16,9 +16,10 @@ import { SEVERITIES, atLeast } from './lib/risk-rules.mjs';
 import { toMermaid, toStructurizr } from './lib/export.mjs';
 import { createQuery, formatText, compactJson, changedSinceBuild, DEFAULT_DEP_KINDS } from './lib/query.mjs';
 import { stableStringify } from './lib/util.mjs';
+import { coverage } from './lib/insights.mjs';
 import { modelSource, commitsSince, modelFingerprint, htmlFingerprint, describeSource } from './lib/provenance.mjs';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const VIEWS = ['system', 'service', 'dataflow', 'infra'];
 const EDITORS = ['vscode', 'cursor', 'windsurf', 'zed', 'jetbrains', 'none'];
 const BOOLEAN_FLAGS = ['json', 'no-render', 'no-open', 'full', 'help', 'render-only', 'rules-only', 'no-stale-check', 'all'];
@@ -36,7 +37,7 @@ Pipeline
   check                 CI gate: rebuild in memory; exit 1 if the architecture drifted from the
                         committed model.json or a "forbid" rule in config.json is broken   [--rules-only]
                         [--fail-on critical|high|medium|low]: also exit 1 on an open risk that severe
-  open [--view V]       open the map (V: ${VIEWS.join(' | ')}) [--focus <id>] [--flow <id>]
+  open [--view V]       open the map (V: ${VIEWS.join(' | ')}) [--focus <id>] [--flow <id>] [--usecase <id>] [--request "METHOD /path"]
                         [--editor vscode|cursor|windsurf|zed|jetbrains|none] [--no-open]
   export                --format mermaid|structurizr [--view V] [--file <path>]
 
@@ -47,6 +48,9 @@ Analyst support
 
 Questions (deterministic, from model.json; text output is compact, prefer it to --json)
   query summary | communication | flows | unknowns | validation [--limit N]
+  query usecases [term]                    what the code does, step by step, with file:line
+  query guide                              concepts, where to change what, decisions, reading order
+  query env [component]                    environment variables: where read, where set, what if missing
   query risks [component] [--min critical|high|medium|low] [--all]
                                            engineering risks, worst first (--all includes accepted ones)
   query dependents <component> [--depth N] [--kind k1,k2|all]   (default kinds: runtime-call,async-message)
@@ -146,6 +150,7 @@ function assemble(P, base, prev) {
     validated.validation.suppressed = merged.mergeNotes.suppressed;
     validated.validation.orphanAnnotations = merged.mergeNotes.orphanAnnotations;
     for (const id of merged.mergeNotes.unevidencedAnnotations) validated.validation.warnings.push(`${id}: responsibilities annotation has no evidence, so \`stale\` cannot tell when it goes out of date`);
+    validated.validation.warnings.push(...(merged.mergeNotes.areaWarnings || []));
     delete validated.mergeNotes;
   }
   validated.validation.warnings.push(...finishRisks(validated, config));
@@ -186,7 +191,14 @@ function summarize({ model, rules }, P) {
     changelog: model.changelog?.summary || (model.changelog?.firstRun ? 'first run' : ''),
     limitations: model.limitations,
     analystOverlay: model.generator.analyst,
+    explained: explained(model),
   };
+}
+
+/** How much of the code the semantic pass explains; the structural pass alone leaves this empty. */
+function explained(model) {
+  const { undocumentedModules, ...c } = coverage(model);
+  return { ...c, undocumentedModules: undocumentedModules.length };
 }
 
 const CAP = 50;
@@ -205,10 +217,20 @@ function brief(model, base) {
   capped(L, units, (c) => {
     const out = [`- **${c.id}** — ${c.name} [${c.kind}] ${c.tech.join(', ')} · path ${c.properties.path || '?'} · ${c.properties.sourceFiles ?? '?'} files`];
     if (c.properties.classification) out.push(`  - ${c.properties.classification}`);
-    const mods = comps.filter((m) => m.parent === c.id && m.kind === 'module');
-    if (mods.length) out.push(`  - modules: ${mods.slice(0, 20).map((m) => `${m.name}${m.layer ? '(' + m.layer + ')' : ''}`).join(', ')}${mods.length > 20 ? ' …' : ''}`);
+    const keys = (k) => (k || []).slice(0, 4).map((f) => `${f.file}${f.importedBy ? ` (imported by ${f.importedBy})` : ''}`).join(', ');
+    const mods = (id, pad) => {
+      for (const m of comps.filter((x) => x.parent === id && x.kind === 'module')) {
+        const deps = base.relations.filter((r) => r.kind === 'code-dependency' && r.from === m.id).sort((a, b) => b.count - a.count).slice(0, 5).map((r) => `${r.to.replace(/^\w+:[^/]+\//, '')} ×${r.count}`);
+        out.push(`${pad}- ${m.id} · ${m.properties.files} files${m.layer ? ` · ${m.layer}` : ''}${deps.length ? ` · imports ${deps.join(', ')}` : ''}${m.properties.keyFiles?.length ? ` · key: ${keys(m.properties.keyFiles)}` : ''}`);
+        mods(m.id, pad + '  ');
+      }
+    };
+    if (comps.some((m) => m.parent === c.id && m.kind === 'module')) out.push('  - modules:');
+    else if (c.properties.keyFiles?.length) out.push(`  - key files: ${keys(c.properties.keyFiles)}`);
+    mods(c.id, '    ');
     if (c.interfaces?.length) out.push(`  - interfaces: ${c.interfaces.slice(0, 15).map((i) => `${i.method} ${i.path}`).join(', ')}${c.interfaces.length > 15 ? ' …' : ''}`);
-    if (c.entities?.length) out.push(`  - entities: ${c.entities.slice(0, 15).map((e) => e.name).join(', ')}${c.entities.length > 15 ? ' …' : ''}`);
+    if (c.env?.length) out.push(`  - environment: ${c.env.map((v) => `${v.name} (${v.reads[0]?.file}:${v.reads[0]?.line})`).join(', ')}`);
+    if (c.entities?.length) out.push(`  - entities: ${c.entities.slice(0, 40).map((e) => e.name + (e.references?.length ? ` → ${e.references.map((r) => r.to).join('/')}` : '')).join(', ')}${c.entities.length > 40 ? ' …' : ''}`);
     return out.join('\n');
   }, '`query find <text>`');
   L.push('\n## Infrastructure & data');
@@ -224,6 +246,12 @@ function brief(model, base) {
   if (risks.length) {
     L.push('\n## Risks already in the model (from the scanner and earlier passes; do not repeat them, `query risks` has the details)');
     capped(L, risks, (r) => `- [${r.severity}] ${r.rule}: ${r.detail || r.title}${r.evidence?.[0] ? ' (' + r.evidence[0].file + ':' + r.evidence[0].line + ')' : ''}`, '`query risks`');
+  }
+  if (model) {
+    const c = coverage(model);
+    L.push('\n## Explained so far');
+    L.push(`Units ${c.units}, modules ${c.modules}, areas ${c.areas}, use cases ${c.useCases}, lifecycles ${c.lifecycles}.${c.missing.length ? ` Missing: ${c.missing.join(', ')}.` : ''}`);
+    if (c.undocumentedModules.length) L.push(`Modules without responsibilities: ${c.undocumentedModules.join(', ')}`);
   }
   L.push('\n## Limitations');
   for (const l of base.limitations) L.push(`- ${l}`);
@@ -331,7 +359,7 @@ function statusText(res) {
     const since = res.source.map((s) => (s.commitsSince === null ? 'commits since: unknown (commit not in this history)' : `${s.commitsSince} commit(s) since${res.source.length > 1 ? ` in ${s.root}` : ''}`)).join('; ');
     L.push(`  Built from ${describeSource(res.source)}; ${since}.`);
   } else L.push('  Built outside git (or before the first commit): no commit recorded.');
-  if (res.analyst.state === 'not-run') L.push('  The semantic pass has not run: no responsibilities or named flows.');
+  if (res.analyst.state === 'not-run') L.push('  The semantic pass has not run: the structure is mapped, but nothing explains the code yet (no guide, rules or use cases).');
   for (const w of res.warnings) L.push(`  ⚠ ${w}`);
   return L.join('\n');
 }
@@ -444,6 +472,8 @@ async function main() {
         view ? `view=${view}` : '',
         args.focus ? `focus=${encodeURIComponent(args.focus)}` : '',
         typeof args.flow === 'string' ? `flow=${encodeURIComponent(args.flow)}` : '',
+        typeof args.usecase === 'string' ? `usecase=${encodeURIComponent(args.usecase)}` : '',
+        typeof args.request === 'string' ? `request=${encodeURIComponent(args.request)}` : '',
         typeof args.editor === 'string' ? `editor=${args.editor}` : '',
       ].filter(Boolean).join('&');
       const url = `file://${P.html}${hash ? '#' + hash : ''}`;
@@ -535,6 +565,9 @@ async function main() {
         res = q.impact(files, { depth: depth || 2, kinds: kinds || DEFAULT_DEP_KINDS });
       } else if (sub === 'communication') res = q.communication();
       else if (sub === 'flows') res = model.flows;
+      else if (sub === 'usecases') res = q.useCases(args._.join(' ') || undefined);
+      else if (sub === 'guide') res = q.guide();
+      else if (sub === 'env') res = q.env(args._.join(' ') || undefined);
       else if (sub === 'unknowns') res = q.unknowns();
       else if (sub === 'validation') res = q.validation(args.limit ? Number(args.limit) : 20);
       else if (sub === 'risks') {

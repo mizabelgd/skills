@@ -1,0 +1,3314 @@
+{
+  "changelog": {
+    "added": {
+      "components": [],
+      "relations": []
+    },
+    "changed": [],
+    "previous": "No architectural changes.",
+    "removed": {
+      "components": [],
+      "relations": []
+    },
+    "summary": "No architectural changes."
+  },
+  "components": [
+    {
+      "annotatedBy": "analyst",
+      "cautions": [
+        {
+          "evidence": [
+            {
+              "file": "src/app/api/reminders/route.ts",
+              "line": 4,
+              "root": "fullstack",
+              "snippet": "if (request.headers.get('authorization') !== `Bearer ${process.env.REMINDERS_TOKEN}`) {"
+            }
+          ],
+          "text": "POST /api/reminders compares against `Bearer ${undefined}` when REMINDERS_TOKEN is not set, so an unset variable opens the endpoint instead of closing it."
+        }
+      ],
+      "confidence": "confirmed",
+      "dependencies": [
+        {
+          "category": "orm",
+          "dev": false,
+          "ecosystem": "npm",
+          "evidence": {
+            "extractor": "scanner:manifests",
+            "file": "package.json",
+            "line": 1,
+            "root": "fullstack",
+            "snippet": "{"
+          },
+          "name": "drizzle-orm",
+          "tech": "Drizzle",
+          "version": "0.44.0"
+        },
+        {
+          "category": "ui",
+          "dev": false,
+          "ecosystem": "npm",
+          "evidence": {
+            "extractor": "scanner:manifests",
+            "file": "package.json",
+            "line": 1,
+            "root": "fullstack",
+            "snippet": "{"
+          },
+          "name": "next",
+          "tech": "Next.js",
+          "version": "16.0.0"
+        },
+        {
+          "category": "datastore",
+          "dev": false,
+          "ecosystem": "npm",
+          "evidence": {
+            "extractor": "scanner:manifests",
+            "file": "package.json",
+            "line": 1,
+            "root": "fullstack",
+            "snippet": "{"
+          },
+          "name": "postgres",
+          "tech": "PostgreSQL",
+          "version": "3.4.7"
+        },
+        {
+          "category": "ui",
+          "dev": false,
+          "ecosystem": "npm",
+          "evidence": {
+            "extractor": "scanner:manifests",
+            "file": "package.json",
+            "line": 1,
+            "root": "fullstack",
+            "snippet": "{"
+          },
+          "name": "react",
+          "tech": "React",
+          "version": "19.2.0"
+        },
+        {
+          "category": "ui",
+          "dev": false,
+          "ecosystem": "npm",
+          "evidence": {
+            "extractor": "scanner:manifests",
+            "file": "package.json",
+            "line": 1,
+            "root": "fullstack",
+            "snippet": "{"
+          },
+          "name": "react-dom",
+          "tech": "React",
+          "version": "19.2.0"
+        }
+      ],
+      "entities": [
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:entities",
+              "file": "src/db/schema.ts",
+              "line": 41,
+              "root": "fullstack",
+              "snippet": "export const auditLog = pgTable('audit_log', {"
+            }
+          ],
+          "name": "audit_log",
+          "references": [
+            {
+              "evidence": [
+                {
+                  "extractor": "scanner:entities",
+                  "file": "src/db/schema.ts",
+                  "line": 45,
+                  "root": "fullstack",
+                  "snippet": "actorId: uuid('actor_id').notNull().references(() => members.id),"
+                }
+              ],
+              "field": "actorId",
+              "to": "members"
+            }
+          ],
+          "style": "table",
+          "tech": "Drizzle"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:entities",
+              "file": "src/db/schema.ts",
+              "line": 35,
+              "root": "fullstack",
+              "snippet": "export const fees = pgTable('fees', {"
+            }
+          ],
+          "name": "fees",
+          "references": [
+            {
+              "evidence": [
+                {
+                  "extractor": "scanner:entities",
+                  "file": "src/db/schema.ts",
+                  "line": 37,
+                  "root": "fullstack",
+                  "snippet": "loanId: uuid('loan_id').notNull().references(() => loans.id),"
+                }
+              ],
+              "field": "loanId",
+              "to": "loans"
+            }
+          ],
+          "style": "table",
+          "tech": "Drizzle"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:entities",
+              "file": "src/db/schema.ts",
+              "line": 21,
+              "root": "fullstack",
+              "snippet": "export const loans = pgTable("
+            }
+          ],
+          "name": "loans",
+          "references": [
+            {
+              "evidence": [
+                {
+                  "extractor": "scanner:entities",
+                  "file": "src/db/schema.ts",
+                  "line": 28,
+                  "root": "fullstack",
+                  "snippet": "memberId: uuid('member_id').notNull().references(() => members.id),"
+                }
+              ],
+              "field": "memberId",
+              "to": "members"
+            },
+            {
+              "evidence": [
+                {
+                  "extractor": "scanner:entities",
+                  "file": "src/db/schema.ts",
+                  "line": 27,
+                  "root": "fullstack",
+                  "snippet": ".references(() => tools.id),"
+                }
+              ],
+              "field": "toolId",
+              "to": "tools"
+            }
+          ],
+          "style": "table",
+          "tech": "Drizzle"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:entities",
+              "file": "src/db/schema.ts",
+              "line": 4,
+              "root": "fullstack",
+              "snippet": "export const members = pgTable('members', {"
+            }
+          ],
+          "name": "members",
+          "style": "table",
+          "tech": "Drizzle"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:entities",
+              "file": "src/db/schema.ts",
+              "line": 10,
+              "root": "fullstack",
+              "snippet": "export const sessions = pgTable('sessions', {"
+            }
+          ],
+          "name": "sessions",
+          "references": [
+            {
+              "evidence": [
+                {
+                  "extractor": "scanner:entities",
+                  "file": "src/db/schema.ts",
+                  "line": 12,
+                  "root": "fullstack",
+                  "snippet": "memberId: uuid('member_id').notNull().references(() => members.id),"
+                }
+              ],
+              "field": "memberId",
+              "to": "members"
+            }
+          ],
+          "style": "table",
+          "tech": "Drizzle"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:entities",
+              "file": "src/db/schema.ts",
+              "line": 15,
+              "root": "fullstack",
+              "snippet": "export const tools = pgTable('tools', {"
+            }
+          ],
+          "name": "tools",
+          "style": "table",
+          "tech": "Drizzle"
+        }
+      ],
+      "env": [
+        {
+          "ifMissing": "The first query fails; pages that read nothing still render, because the client is created lazily.",
+          "name": "DATABASE_URL",
+          "purpose": "PostgreSQL connection string.",
+          "reads": [
+            {
+              "extractor": "scanner:clients:env",
+              "file": "src/db/client.ts",
+              "line": 4,
+              "root": "fullstack",
+              "snippet": "const create = () => drizzle(postgres(process.env.DATABASE_URL!));"
+            }
+          ],
+          "setIn": [
+            ".env.example",
+            "compose service web"
+          ]
+        },
+        {
+          "ifMissing": "Returns still close, but the charge is refused and the fee stays unpaid.",
+          "name": "PAYMENTS_KEY",
+          "purpose": "Stripe secret key used to charge late fees.",
+          "reads": [
+            {
+              "extractor": "scanner:clients:env",
+              "file": "src/server/payments.ts",
+              "line": 4,
+              "root": "fullstack",
+              "snippet": "headers: { authorization: `Bearer ${process.env.PAYMENTS_KEY}`, 'idempotency-key': `fee-${feeId}` },"
+            }
+          ],
+          "setIn": [
+            ".env.example",
+            "compose service web"
+          ]
+        },
+        {
+          "ifMissing": "The endpoint accepts the literal header 'Bearer undefined'.",
+          "name": "REMINDERS_TOKEN",
+          "purpose": "Shared secret the scheduler sends to POST /api/reminders.",
+          "reads": [
+            {
+              "extractor": "scanner:clients:env",
+              "file": "src/app/api/reminders/route.ts",
+              "line": 4,
+              "root": "fullstack",
+              "snippet": "if (request.headers.get('authorization') !== `Bearer ${process.env.REMINDERS_TOKEN}`) {"
+            }
+          ],
+          "setIn": [
+            ".env.example",
+            "compose service web"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "extractor": "scanner:manifests",
+          "file": "package.json",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "{"
+        },
+        {
+          "extractor": "scanner:manifests",
+          "file": "package.json",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "\"name\": \"toolshed\","
+        },
+        {
+          "file": "README.md",
+          "line": 3,
+          "root": "fullstack",
+          "snippet": "Neighbours borrow tools from a shared shed. A member borrows a tool for up to seven days, returns it, and pays a late fee when it comes back late."
+        },
+        {
+          "extractor": "scanner:routes:next-action",
+          "file": "src/app/(shed)/loans/actions.ts",
+          "line": 6,
+          "root": "fullstack",
+          "snippet": "export async function returnTool(loanId: string) {"
+        }
+      ],
+      "id": "app:fullstack/.",
+      "interfaces": [
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:next-page",
+              "file": "src/app/admin/tools/page.tsx",
+              "line": 5,
+              "root": "fullstack",
+              "snippet": "export default async function AdminToolsPage() {"
+            }
+          ],
+          "framework": "next-page",
+          "method": "PAGE",
+          "path": "/admin/tools",
+          "trace": {
+            "files": [
+              "src/app/admin/tools/page.tsx",
+              "src/server/catalog.ts",
+              "src/server/session.ts",
+              "src/db/client.ts",
+              "src/db/schema.ts",
+              "src/server/audit.ts"
+            ],
+            "hops": [
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "src/app/admin/tools/page.tsx",
+                    "line": 1,
+                    "root": "fullstack",
+                    "snippet": "import { listTools } from '@/server/catalog';"
+                  }
+                ],
+                "files": [
+                  "src/server/catalog.ts",
+                  "src/server/session.ts"
+                ],
+                "from": "mod:fullstack/src/app",
+                "to": "mod:fullstack/src/server"
+              },
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "src/server/catalog.ts",
+                    "line": 2,
+                    "root": "fullstack",
+                    "snippet": "import { getDb, type Tx } from '@/db/client';"
+                  }
+                ],
+                "files": [
+                  "src/db/client.ts",
+                  "src/db/schema.ts"
+                ],
+                "from": "mod:fullstack/src/server",
+                "to": "mod:fullstack/src/db"
+              }
+            ]
+          },
+          "type": "page"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:filesystem",
+              "file": "src/app/api/health/route.ts",
+              "line": 1,
+              "root": "fullstack",
+              "snippet": "export async function GET() {"
+            }
+          ],
+          "framework": "filesystem",
+          "method": "GET",
+          "path": "/api/health",
+          "trace": {
+            "files": [
+              "src/app/api/health/route.ts"
+            ],
+            "hops": []
+          },
+          "type": "http"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:filesystem",
+              "file": "src/app/api/reminders/route.ts",
+              "line": 3,
+              "root": "fullstack",
+              "snippet": "export async function POST(request: Request) {"
+            }
+          ],
+          "framework": "filesystem",
+          "method": "POST",
+          "path": "/api/reminders",
+          "trace": {
+            "files": [
+              "src/app/api/reminders/route.ts",
+              "src/server/reminders.ts",
+              "src/db/client.ts",
+              "src/db/schema.ts",
+              "src/server/audit.ts"
+            ],
+            "hops": [
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "src/app/api/reminders/route.ts",
+                    "line": 1,
+                    "root": "fullstack",
+                    "snippet": "import { remindLateMembers } from '@/server/reminders';"
+                  }
+                ],
+                "files": [
+                  "src/server/reminders.ts"
+                ],
+                "from": "mod:fullstack/src/app",
+                "to": "mod:fullstack/src/server"
+              },
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "src/server/reminders.ts",
+                    "line": 2,
+                    "root": "fullstack",
+                    "snippet": "import { getDb } from '@/db/client';"
+                  }
+                ],
+                "files": [
+                  "src/db/client.ts",
+                  "src/db/schema.ts"
+                ],
+                "from": "mod:fullstack/src/server",
+                "to": "mod:fullstack/src/db"
+              }
+            ]
+          },
+          "type": "http"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:next-page",
+              "file": "src/app/(shed)/loans/page.tsx",
+              "line": 6,
+              "root": "fullstack",
+              "snippet": "export default async function LoansPage() {"
+            }
+          ],
+          "framework": "next-page",
+          "method": "PAGE",
+          "path": "/loans",
+          "trace": {
+            "files": [
+              "src/app/(shed)/loans/page.tsx",
+              "src/server/catalog.ts",
+              "src/server/session.ts",
+              "src/db/client.ts",
+              "src/db/schema.ts",
+              "src/server/audit.ts"
+            ],
+            "hops": [
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "src/app/(shed)/loans/page.tsx",
+                    "line": 1,
+                    "root": "fullstack",
+                    "snippet": "import { openLoans } from '@/server/catalog';"
+                  }
+                ],
+                "files": [
+                  "src/server/catalog.ts",
+                  "src/server/session.ts"
+                ],
+                "from": "mod:fullstack/src/app",
+                "to": "mod:fullstack/src/server"
+              },
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "src/server/catalog.ts",
+                    "line": 2,
+                    "root": "fullstack",
+                    "snippet": "import { getDb, type Tx } from '@/db/client';"
+                  }
+                ],
+                "files": [
+                  "src/db/client.ts",
+                  "src/db/schema.ts"
+                ],
+                "from": "mod:fullstack/src/server",
+                "to": "mod:fullstack/src/db"
+              }
+            ]
+          },
+          "type": "page"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:next-page",
+              "file": "src/app/(shed)/tools/page.tsx",
+              "line": 4,
+              "root": "fullstack",
+              "snippet": "export default async function ToolsPage() {"
+            }
+          ],
+          "framework": "next-page",
+          "method": "PAGE",
+          "path": "/tools",
+          "trace": {
+            "files": [
+              "src/app/(shed)/tools/page.tsx",
+              "src/server/catalog.ts",
+              "src/db/client.ts",
+              "src/db/schema.ts",
+              "src/server/audit.ts"
+            ],
+            "hops": [
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "src/app/(shed)/tools/page.tsx",
+                    "line": 1,
+                    "root": "fullstack",
+                    "snippet": "import { listTools } from '@/server/catalog';"
+                  }
+                ],
+                "files": [
+                  "src/server/catalog.ts"
+                ],
+                "from": "mod:fullstack/src/app",
+                "to": "mod:fullstack/src/server"
+              },
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "src/server/catalog.ts",
+                    "line": 2,
+                    "root": "fullstack",
+                    "snippet": "import { getDb, type Tx } from '@/db/client';"
+                  }
+                ],
+                "files": [
+                  "src/db/client.ts",
+                  "src/db/schema.ts"
+                ],
+                "from": "mod:fullstack/src/server",
+                "to": "mod:fullstack/src/db"
+              }
+            ]
+          },
+          "type": "page"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:next-page",
+              "file": "src/app/(shed)/tools/[id]/page.tsx",
+              "line": 5,
+              "root": "fullstack",
+              "snippet": "export default async function ToolPage({ params }: { params: Promise<{ id: string }> }) {"
+            }
+          ],
+          "framework": "next-page",
+          "method": "PAGE",
+          "path": "/tools/:id",
+          "trace": {
+            "files": [
+              "src/app/(shed)/tools/[id]/page.tsx",
+              "src/server/catalog.ts",
+              "src/db/client.ts",
+              "src/db/schema.ts",
+              "src/server/audit.ts"
+            ],
+            "hops": [
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "src/app/(shed)/tools/[id]/page.tsx",
+                    "line": 1,
+                    "root": "fullstack",
+                    "snippet": "import { getTool } from '@/server/catalog';"
+                  }
+                ],
+                "files": [
+                  "src/server/catalog.ts"
+                ],
+                "from": "mod:fullstack/src/app",
+                "to": "mod:fullstack/src/server"
+              },
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "src/server/catalog.ts",
+                    "line": 2,
+                    "root": "fullstack",
+                    "snippet": "import { getDb, type Tx } from '@/db/client';"
+                  }
+                ],
+                "files": [
+                  "src/db/client.ts",
+                  "src/db/schema.ts"
+                ],
+                "from": "mod:fullstack/src/server",
+                "to": "mod:fullstack/src/db"
+              }
+            ]
+          },
+          "type": "page"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:next-action",
+              "file": "src/app/(shed)/tools/[id]/actions.ts",
+              "line": 9,
+              "root": "fullstack",
+              "snippet": "export async function borrowTool(form: FormData) {"
+            }
+          ],
+          "framework": "next-action",
+          "method": "ACTION",
+          "path": "borrowTool",
+          "trace": {
+            "files": [
+              "src/app/(shed)/tools/[id]/actions.ts",
+              "src/server/borrowing.ts",
+              "src/server/session.ts",
+              "src/db/client.ts",
+              "src/db/schema.ts",
+              "src/domain/loan.ts",
+              "src/server/audit.ts",
+              "src/server/catalog.ts"
+            ],
+            "hops": [
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "src/app/(shed)/tools/[id]/actions.ts",
+                    "line": 4,
+                    "root": "fullstack",
+                    "snippet": "import { borrow } from '@/server/borrowing';"
+                  }
+                ],
+                "files": [
+                  "src/server/borrowing.ts",
+                  "src/server/session.ts"
+                ],
+                "from": "mod:fullstack/src/app",
+                "to": "mod:fullstack/src/server"
+              },
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "src/server/borrowing.ts",
+                    "line": 2,
+                    "root": "fullstack",
+                    "snippet": "import { getDb } from '@/db/client';"
+                  }
+                ],
+                "files": [
+                  "src/db/client.ts",
+                  "src/db/schema.ts"
+                ],
+                "from": "mod:fullstack/src/server",
+                "to": "mod:fullstack/src/db"
+              },
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "src/server/borrowing.ts",
+                    "line": 4,
+                    "root": "fullstack",
+                    "snippet": "import { decideLoan } from '@/domain/loan';"
+                  }
+                ],
+                "files": [
+                  "src/domain/loan.ts"
+                ],
+                "from": "mod:fullstack/src/server",
+                "to": "mod:fullstack/src/domain"
+              }
+            ]
+          },
+          "type": "action"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:next-action",
+              "file": "src/app/admin/tools/actions.ts",
+              "line": 5,
+              "root": "fullstack",
+              "snippet": "export async function retireTool(toolId: string) {"
+            }
+          ],
+          "framework": "next-action",
+          "method": "ACTION",
+          "path": "retireTool",
+          "trace": {
+            "files": [
+              "src/app/admin/tools/actions.ts",
+              "src/server/catalog.ts",
+              "src/server/session.ts",
+              "src/db/client.ts",
+              "src/db/schema.ts",
+              "src/server/audit.ts"
+            ],
+            "hops": [
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "src/app/admin/tools/actions.ts",
+                    "line": 2,
+                    "root": "fullstack",
+                    "snippet": "import { retire } from '@/server/catalog';"
+                  }
+                ],
+                "files": [
+                  "src/server/catalog.ts",
+                  "src/server/session.ts"
+                ],
+                "from": "mod:fullstack/src/app",
+                "to": "mod:fullstack/src/server"
+              },
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "src/server/catalog.ts",
+                    "line": 2,
+                    "root": "fullstack",
+                    "snippet": "import { getDb, type Tx } from '@/db/client';"
+                  }
+                ],
+                "files": [
+                  "src/db/client.ts",
+                  "src/db/schema.ts"
+                ],
+                "from": "mod:fullstack/src/server",
+                "to": "mod:fullstack/src/db"
+              }
+            ]
+          },
+          "type": "action"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:next-action",
+              "file": "src/app/(shed)/loans/actions.ts",
+              "line": 6,
+              "root": "fullstack",
+              "snippet": "export async function returnTool(loanId: string) {"
+            }
+          ],
+          "framework": "next-action",
+          "method": "ACTION",
+          "path": "returnTool",
+          "trace": {
+            "files": [
+              "src/app/(shed)/loans/actions.ts",
+              "src/server/returning.ts",
+              "src/server/session.ts",
+              "src/db/client.ts",
+              "src/db/schema.ts",
+              "src/domain/late-fee.ts",
+              "src/server/audit.ts",
+              "src/server/payments.ts",
+              "src/domain/loan.ts"
+            ],
+            "hops": [
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "src/app/(shed)/loans/actions.ts",
+                    "line": 3,
+                    "root": "fullstack",
+                    "snippet": "import { giveBack } from '@/server/returning';"
+                  }
+                ],
+                "files": [
+                  "src/server/returning.ts",
+                  "src/server/session.ts"
+                ],
+                "from": "mod:fullstack/src/app",
+                "to": "mod:fullstack/src/server"
+              },
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "src/server/returning.ts",
+                    "line": 2,
+                    "root": "fullstack",
+                    "snippet": "import { getDb } from '@/db/client';"
+                  }
+                ],
+                "files": [
+                  "src/db/client.ts",
+                  "src/db/schema.ts"
+                ],
+                "from": "mod:fullstack/src/server",
+                "to": "mod:fullstack/src/db"
+              },
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "src/server/returning.ts",
+                    "line": 4,
+                    "root": "fullstack",
+                    "snippet": "import { lateFee } from '@/domain/late-fee';"
+                  }
+                ],
+                "files": [
+                  "src/domain/late-fee.ts"
+                ],
+                "from": "mod:fullstack/src/server",
+                "to": "mod:fullstack/src/domain"
+              }
+            ]
+          },
+          "type": "action"
+        }
+      ],
+      "kind": "application",
+      "name": "toolshed",
+      "origin": "scanner",
+      "properties": {
+        "classification": "Classified as application: full-stack Next.js application: the interface and the server code live in the same unit.",
+        "dependencyCount": 6,
+        "dockerfile": true,
+        "ecosystems": [
+          "npm"
+        ],
+        "entryPoint": true,
+        "exposedPorts": [
+          "127.0.0.1:3000:3000"
+        ],
+        "fullStack": true,
+        "keyFiles": [
+          {
+            "file": "src/db/client.ts",
+            "importedBy": 8
+          },
+          {
+            "file": "src/db/schema.ts",
+            "importedBy": 8
+          },
+          {
+            "file": "src/server/catalog.ts",
+            "importedBy": 6
+          },
+          {
+            "file": "src/server/session.ts",
+            "importedBy": 5
+          },
+          {
+            "file": "src/server/audit.ts",
+            "importedBy": 4
+          },
+          {
+            "entry": true,
+            "file": "src/app/(shed)/loans/actions.ts",
+            "importedBy": 1
+          },
+          {
+            "entry": true,
+            "file": "src/app/(shed)/tools/[id]/actions.ts",
+            "importedBy": 1
+          },
+          {
+            "entry": true,
+            "file": "src/app/admin/tools/actions.ts",
+            "importedBy": 1
+          }
+        ],
+        "path": ".",
+        "sourceFiles": 27
+      },
+      "responsibilities": "The whole product: the pages members and admins use, the rules of borrowing, and the storage behind them.",
+      "root": "fullstack",
+      "tech": [
+        "Drizzle",
+        "Next.js",
+        "PostgreSQL",
+        "React"
+      ]
+    },
+    {
+      "confidence": "inferred",
+      "evidence": [
+        {
+          "extractor": "scanner:files",
+          "file": "src/server/session.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { cookies } from 'next/headers';"
+        },
+        {
+          "extractor": "scanner:files",
+          "file": "scripts/grant-admin.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { eq } from 'drizzle-orm';"
+        }
+      ],
+      "id": "area:access",
+      "kind": "area",
+      "name": "Access",
+      "origin": "analyst",
+      "parent": "app:fullstack/.",
+      "properties": {
+        "files": 2,
+        "members": [
+          "scripts/grant-admin.ts",
+          "src/server/session.ts"
+        ]
+      },
+      "rationale": "A business area: the analyst grouped these files by what they do for the product. The files and the imports between areas are read from the code.",
+      "responsibilities": "Turns the session cookie into a member and guards admin pages and actions.",
+      "root": "fullstack",
+      "tech": []
+    },
+    {
+      "cautions": [
+        {
+          "evidence": [
+            {
+              "file": "src/server/borrowing.ts",
+              "line": 12,
+              "root": "fullstack",
+              "snippet": "const openCount = await openLoanCount(tx, input.memberId);"
+            }
+          ],
+          "text": "The lock covers the tool, not the member: two simultaneous loans of different tools can both pass the limit of 3."
+        }
+      ],
+      "confidence": "inferred",
+      "evidence": [
+        {
+          "extractor": "scanner:files",
+          "file": "src/domain/loan.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "export const MAX_OPEN_LOANS = 3;"
+        },
+        {
+          "extractor": "scanner:files",
+          "file": "src/app/(shed)/tools/[id]/actions.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "'use server';"
+        },
+        {
+          "extractor": "scanner:files",
+          "file": "src/server/borrowing.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { eq } from 'drizzle-orm';"
+        }
+      ],
+      "id": "area:borrowing",
+      "kind": "area",
+      "name": "Borrowing",
+      "origin": "analyst",
+      "parent": "app:fullstack/.",
+      "properties": {
+        "files": 5,
+        "members": [
+          "src/app/(shed)/tools/[id]/actions.ts",
+          "src/app/(shed)/tools/[id]/page.tsx",
+          "src/app/(shed)/tools/page.tsx",
+          "src/domain/loan.ts",
+          "src/server/borrowing.ts"
+        ]
+      },
+      "rationale": "A business area: the analyst grouped these files by what they do for the product. The files and the imports between areas are read from the code.",
+      "responsibilities": "Decides whether a member may take a tool and opens the loan.",
+      "root": "fullstack",
+      "rules": [
+        {
+          "evidence": [
+            {
+              "endLine": 11,
+              "file": "src/server/borrowing.ts",
+              "line": 10,
+              "root": "fullstack",
+              "snippet": "// Lock the tool so two people borrowing at once are answered one after the other."
+            }
+          ],
+          "text": "Two people borrowing the same tool are answered one after the other: the tool row is locked first."
+        }
+      ],
+      "tech": []
+    },
+    {
+      "confidence": "inferred",
+      "evidence": [
+        {
+          "extractor": "scanner:files",
+          "file": "src/server/catalog.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { and, count, eq, isNull, ne } from 'drizzle-orm';"
+        },
+        {
+          "extractor": "scanner:files",
+          "file": "src/app/admin/tools/actions.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "'use server';"
+        },
+        {
+          "extractor": "scanner:files",
+          "file": "src/ui/tool-card.tsx",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { Button } from './button';"
+        }
+      ],
+      "id": "area:catalog",
+      "kind": "area",
+      "name": "Catalog",
+      "origin": "analyst",
+      "parent": "app:fullstack/.",
+      "properties": {
+        "files": 4,
+        "members": [
+          "src/app/admin/tools/actions.ts",
+          "src/app/admin/tools/page.tsx",
+          "src/server/catalog.ts",
+          "src/ui/tool-card.tsx"
+        ]
+      },
+      "rationale": "A business area: the analyst grouped these files by what they do for the product. The files and the imports between areas are read from the code.",
+      "responsibilities": "Lists tools and loans, and lets an admin retire a tool.",
+      "root": "fullstack",
+      "rules": [
+        {
+          "evidence": [
+            {
+              "file": "src/server/catalog.ts",
+              "line": 22,
+              "root": "fullstack",
+              "snippet": "await tx.update(tools).set({ status: 'retired' }).where(and(eq(tools.id, toolId), eq(tools.status, 'available')));"
+            }
+          ],
+          "text": "Only an available tool can be retired; one that is on loan is left as it is."
+        }
+      ],
+      "tech": []
+    },
+    {
+      "confidence": "inferred",
+      "evidence": [
+        {
+          "extractor": "scanner:files",
+          "file": "src/app/(shed)/loans/actions.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "'use server';"
+        },
+        {
+          "extractor": "scanner:files",
+          "file": "src/domain/late-fee.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { isLate } from './loan';"
+        },
+        {
+          "extractor": "scanner:files",
+          "file": "src/server/payments.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "export async function chargeFee(feeId: string, cents: number) {"
+        }
+      ],
+      "id": "area:returning",
+      "kind": "area",
+      "name": "Returning",
+      "origin": "analyst",
+      "parent": "app:fullstack/.",
+      "properties": {
+        "files": 6,
+        "members": [
+          "src/app/(shed)/loans/actions.ts",
+          "src/app/(shed)/loans/page.tsx",
+          "src/domain/late-fee.ts",
+          "src/server/payments.ts",
+          "src/server/reminders.ts",
+          "src/server/returning.ts"
+        ]
+      },
+      "rationale": "A business area: the analyst grouped these files by what they do for the product. The files and the imports between areas are read from the code.",
+      "responsibilities": "Closes the loan, computes the late fee, charges it and records reminders for late members.",
+      "root": "fullstack",
+      "tech": []
+    },
+    {
+      "confidence": "inferred",
+      "evidence": [
+        {
+          "extractor": "scanner:files",
+          "file": "src/db/client.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { drizzle } from 'drizzle-orm/postgres-js';"
+        },
+        {
+          "extractor": "scanner:files",
+          "file": "src/db/schema.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { sql } from 'drizzle-orm';"
+        },
+        {
+          "extractor": "scanner:files",
+          "file": "src/server/audit.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import type { Tx } from '@/db/client';"
+        }
+      ],
+      "id": "area:storage-and-audit",
+      "kind": "area",
+      "name": "Storage and audit",
+      "origin": "analyst",
+      "parent": "app:fullstack/.",
+      "properties": {
+        "files": 3,
+        "members": [
+          "src/db/client.ts",
+          "src/db/schema.ts",
+          "src/server/audit.ts"
+        ]
+      },
+      "rationale": "A business area: the analyst grouped these files by what they do for the product. The files and the imports between areas are read from the code.",
+      "responsibilities": "Schema, connection and the audit trail every write leaves.",
+      "root": "fullstack",
+      "tech": []
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:iac:ci",
+          "file": ".github/workflows/ci.yml",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "name: CI"
+        }
+      ],
+      "id": "ci:fullstack/.github/workflows/ci.yml",
+      "kind": "pipeline",
+      "name": "CI",
+      "origin": "scanner",
+      "properties": {
+        "deploysTo": [],
+        "jobs": [
+          "test"
+        ]
+      },
+      "root": "fullstack",
+      "tech": [
+        "GitHub Actions"
+      ]
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "web:"
+        },
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 3,
+          "root": "fullstack",
+          "snippet": "build: ."
+        }
+      ],
+      "id": "ctr:fullstack/compose/web",
+      "kind": "container",
+      "name": "web",
+      "origin": "scanner",
+      "parent": "env:fullstack/compose/docker-compose.yml",
+      "properties": {
+        "build": ".",
+        "ports": [
+          "127.0.0.1:3000:3000"
+        ],
+        "publishesPorts": true,
+        "runtime": "docker-compose"
+      },
+      "root": "fullstack",
+      "tech": []
+    },
+    {
+      "confidence": "confirmed",
+      "entities": [
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:entities",
+              "file": "src/db/schema.ts",
+              "line": 41,
+              "root": "fullstack",
+              "snippet": "export const auditLog = pgTable('audit_log', {"
+            }
+          ],
+          "name": "audit_log",
+          "owner": "app:fullstack/.",
+          "references": [
+            {
+              "evidence": [
+                {
+                  "extractor": "scanner:entities",
+                  "file": "src/db/schema.ts",
+                  "line": 45,
+                  "root": "fullstack",
+                  "snippet": "actorId: uuid('actor_id').notNull().references(() => members.id),"
+                }
+              ],
+              "field": "actorId",
+              "to": "members"
+            }
+          ],
+          "style": "table",
+          "tech": "Drizzle"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:entities",
+              "file": "src/db/schema.ts",
+              "line": 35,
+              "root": "fullstack",
+              "snippet": "export const fees = pgTable('fees', {"
+            }
+          ],
+          "name": "fees",
+          "owner": "app:fullstack/.",
+          "references": [
+            {
+              "evidence": [
+                {
+                  "extractor": "scanner:entities",
+                  "file": "src/db/schema.ts",
+                  "line": 37,
+                  "root": "fullstack",
+                  "snippet": "loanId: uuid('loan_id').notNull().references(() => loans.id),"
+                }
+              ],
+              "field": "loanId",
+              "to": "loans"
+            }
+          ],
+          "style": "table",
+          "tech": "Drizzle"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:entities",
+              "file": "src/db/schema.ts",
+              "line": 21,
+              "root": "fullstack",
+              "snippet": "export const loans = pgTable("
+            }
+          ],
+          "name": "loans",
+          "owner": "app:fullstack/.",
+          "references": [
+            {
+              "evidence": [
+                {
+                  "extractor": "scanner:entities",
+                  "file": "src/db/schema.ts",
+                  "line": 28,
+                  "root": "fullstack",
+                  "snippet": "memberId: uuid('member_id').notNull().references(() => members.id),"
+                }
+              ],
+              "field": "memberId",
+              "to": "members"
+            },
+            {
+              "evidence": [
+                {
+                  "extractor": "scanner:entities",
+                  "file": "src/db/schema.ts",
+                  "line": 27,
+                  "root": "fullstack",
+                  "snippet": ".references(() => tools.id),"
+                }
+              ],
+              "field": "toolId",
+              "to": "tools"
+            }
+          ],
+          "style": "table",
+          "tech": "Drizzle"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:entities",
+              "file": "src/db/schema.ts",
+              "line": 4,
+              "root": "fullstack",
+              "snippet": "export const members = pgTable('members', {"
+            }
+          ],
+          "name": "members",
+          "owner": "app:fullstack/.",
+          "style": "table",
+          "tech": "Drizzle"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:entities",
+              "file": "src/db/schema.ts",
+              "line": 10,
+              "root": "fullstack",
+              "snippet": "export const sessions = pgTable('sessions', {"
+            }
+          ],
+          "name": "sessions",
+          "owner": "app:fullstack/.",
+          "references": [
+            {
+              "evidence": [
+                {
+                  "extractor": "scanner:entities",
+                  "file": "src/db/schema.ts",
+                  "line": 12,
+                  "root": "fullstack",
+                  "snippet": "memberId: uuid('member_id').notNull().references(() => members.id),"
+                }
+              ],
+              "field": "memberId",
+              "to": "members"
+            }
+          ],
+          "style": "table",
+          "tech": "Drizzle"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:entities",
+              "file": "src/db/schema.ts",
+              "line": 15,
+              "root": "fullstack",
+              "snippet": "export const tools = pgTable('tools', {"
+            }
+          ],
+          "name": "tools",
+          "owner": "app:fullstack/.",
+          "style": "table",
+          "tech": "Drizzle"
+        }
+      ],
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 12,
+          "root": "fullstack",
+          "snippet": "db:"
+        },
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 13,
+          "root": "fullstack",
+          "snippet": "image: postgres:17"
+        }
+      ],
+      "id": "database:fullstack/compose/db",
+      "kind": "database",
+      "name": "db",
+      "origin": "scanner",
+      "parent": "env:fullstack/compose/docker-compose.yml",
+      "properties": {
+        "engine": "PostgreSQL",
+        "entitiesSource": "inferred: declared in toolshed, whose only SQL store this is",
+        "image": "postgres:17",
+        "publishesPorts": false,
+        "runtime": "docker-compose"
+      },
+      "root": "fullstack",
+      "tech": [
+        "PostgreSQL"
+      ]
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "web:"
+        }
+      ],
+      "id": "env:fullstack/compose/docker-compose.yml",
+      "kind": "environment",
+      "name": "Docker Compose · docker-compose.yml",
+      "origin": "scanner",
+      "properties": {
+        "file": "docker-compose.yml",
+        "orchestrator": "docker-compose",
+        "services": 2
+      },
+      "root": "fullstack",
+      "tech": []
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:clients:http",
+          "file": "src/server/payments.ts",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "const response = await fetch('https://api.stripe.com/v1/payment_intents', {"
+        }
+      ],
+      "id": "ext:stripe",
+      "kind": "external-api",
+      "name": "Stripe API",
+      "origin": "scanner",
+      "properties": {
+        "exitPoint": true,
+        "hosts": [
+          "api.stripe.com"
+        ]
+      },
+      "tech": [
+        "Stripe"
+      ]
+    },
+    {
+      "annotatedBy": "analyst",
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:modules",
+          "file": "scripts/grant-admin.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { eq } from 'drizzle-orm';"
+        },
+        {
+          "file": "scripts/grant-admin.ts",
+          "line": 5,
+          "root": "fullstack",
+          "snippet": "await getDb().update(members).set({ role: 'admin' }).where(eq(members.email, process.argv[2]));"
+        }
+      ],
+      "id": "mod:fullstack/scripts",
+      "kind": "module",
+      "name": "scripts",
+      "origin": "scanner",
+      "parent": "app:fullstack/.",
+      "properties": {
+        "files": 2,
+        "keyFiles": [
+          {
+            "file": "scripts/grant-admin.ts",
+            "importedBy": 0
+          },
+          {
+            "file": "scripts/seed.ts",
+            "importedBy": 0
+          }
+        ],
+        "path": "scripts"
+      },
+      "responsibilities": "Commands run by hand: seed the shed and grant the admin role.",
+      "root": "fullstack",
+      "tech": []
+    },
+    {
+      "annotatedBy": "analyst",
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:modules",
+          "file": "src/app/(shed)/loans/actions.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "'use server';"
+        },
+        {
+          "file": "src/app/(shed)/tools/[id]/actions.ts",
+          "line": 9,
+          "root": "fullstack",
+          "snippet": "export async function borrowTool(form: FormData) {"
+        }
+      ],
+      "id": "mod:fullstack/src/app",
+      "interfaces": [
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:next-page",
+              "file": "src/app/admin/tools/page.tsx",
+              "line": 5,
+              "root": "fullstack",
+              "snippet": "export default async function AdminToolsPage() {"
+            }
+          ],
+          "framework": "next-page",
+          "method": "PAGE",
+          "path": "/admin/tools",
+          "type": "page"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:filesystem",
+              "file": "src/app/api/health/route.ts",
+              "line": 1,
+              "root": "fullstack",
+              "snippet": "export async function GET() {"
+            }
+          ],
+          "framework": "filesystem",
+          "method": "GET",
+          "path": "/api/health",
+          "type": "http"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:filesystem",
+              "file": "src/app/api/reminders/route.ts",
+              "line": 3,
+              "root": "fullstack",
+              "snippet": "export async function POST(request: Request) {"
+            }
+          ],
+          "framework": "filesystem",
+          "method": "POST",
+          "path": "/api/reminders",
+          "type": "http"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:next-page",
+              "file": "src/app/(shed)/loans/page.tsx",
+              "line": 6,
+              "root": "fullstack",
+              "snippet": "export default async function LoansPage() {"
+            }
+          ],
+          "framework": "next-page",
+          "method": "PAGE",
+          "path": "/loans",
+          "type": "page"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:next-page",
+              "file": "src/app/(shed)/tools/page.tsx",
+              "line": 4,
+              "root": "fullstack",
+              "snippet": "export default async function ToolsPage() {"
+            }
+          ],
+          "framework": "next-page",
+          "method": "PAGE",
+          "path": "/tools",
+          "type": "page"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:next-page",
+              "file": "src/app/(shed)/tools/[id]/page.tsx",
+              "line": 5,
+              "root": "fullstack",
+              "snippet": "export default async function ToolPage({ params }: { params: Promise<{ id: string }> }) {"
+            }
+          ],
+          "framework": "next-page",
+          "method": "PAGE",
+          "path": "/tools/:id",
+          "type": "page"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:next-action",
+              "file": "src/app/(shed)/tools/[id]/actions.ts",
+              "line": 9,
+              "root": "fullstack",
+              "snippet": "export async function borrowTool(form: FormData) {"
+            }
+          ],
+          "framework": "next-action",
+          "method": "ACTION",
+          "path": "borrowTool",
+          "type": "action"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:next-action",
+              "file": "src/app/admin/tools/actions.ts",
+              "line": 5,
+              "root": "fullstack",
+              "snippet": "export async function retireTool(toolId: string) {"
+            }
+          ],
+          "framework": "next-action",
+          "method": "ACTION",
+          "path": "retireTool",
+          "type": "action"
+        },
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:routes:next-action",
+              "file": "src/app/(shed)/loans/actions.ts",
+              "line": 6,
+              "root": "fullstack",
+              "snippet": "export async function returnTool(loanId: string) {"
+            }
+          ],
+          "framework": "next-action",
+          "method": "ACTION",
+          "path": "returnTool",
+          "type": "action"
+        }
+      ],
+      "kind": "module",
+      "layer": "presentation",
+      "name": "app",
+      "origin": "scanner",
+      "parent": "app:fullstack/.",
+      "properties": {
+        "files": 10,
+        "keyFiles": [
+          {
+            "entry": true,
+            "file": "src/app/(shed)/loans/actions.ts",
+            "importedBy": 1
+          },
+          {
+            "entry": true,
+            "file": "src/app/(shed)/tools/[id]/actions.ts",
+            "importedBy": 1
+          },
+          {
+            "entry": true,
+            "file": "src/app/admin/tools/actions.ts",
+            "importedBy": 1
+          },
+          {
+            "entry": true,
+            "file": "src/app/(shed)/loans/page.tsx",
+            "importedBy": 0
+          },
+          {
+            "entry": true,
+            "file": "src/app/(shed)/tools/[id]/page.tsx",
+            "importedBy": 0
+          },
+          {
+            "entry": true,
+            "file": "src/app/(shed)/tools/page.tsx",
+            "importedBy": 0
+          },
+          {
+            "entry": true,
+            "file": "src/app/admin/tools/page.tsx",
+            "importedBy": 0
+          },
+          {
+            "entry": true,
+            "file": "src/app/api/health/route.ts",
+            "importedBy": 0
+          }
+        ],
+        "layerSource": "naming convention (inferred)",
+        "path": "src/app"
+      },
+      "responsibilities": "Pages and Server Actions. They identify the member, validate the form and call one use case; no rule lives here.",
+      "root": "fullstack",
+      "tech": []
+    },
+    {
+      "annotatedBy": "analyst",
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:modules",
+          "file": "src/db/client.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { drizzle } from 'drizzle-orm/postgres-js';"
+        },
+        {
+          "file": "src/db/client.ts",
+          "line": 7,
+          "root": "fullstack",
+          "snippet": "export const getDb = () => (db ??= create());"
+        }
+      ],
+      "id": "mod:fullstack/src/db",
+      "kind": "module",
+      "layer": "infrastructure",
+      "name": "db",
+      "origin": "scanner",
+      "parent": "app:fullstack/.",
+      "properties": {
+        "files": 2,
+        "keyFiles": [
+          {
+            "file": "src/db/client.ts",
+            "importedBy": 8
+          },
+          {
+            "file": "src/db/schema.ts",
+            "importedBy": 8
+          }
+        ],
+        "layerSource": "naming convention (inferred)",
+        "path": "src/db"
+      },
+      "responsibilities": "The Drizzle schema and the lazily created client.",
+      "root": "fullstack",
+      "rules": [
+        {
+          "evidence": [
+            {
+              "file": "src/db/schema.ts",
+              "line": 32,
+              "root": "fullstack",
+              "snippet": "(t) => [uniqueIndex('one_open_loan_per_tool').on(t.toolId).where(sql`returned_at is null`)],"
+            }
+          ],
+          "text": "A tool has at most one open loan, enforced by a partial unique index."
+        }
+      ],
+      "tech": []
+    },
+    {
+      "annotatedBy": "analyst",
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:modules",
+          "file": "src/domain/loan.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "export const MAX_OPEN_LOANS = 3;"
+        },
+        {
+          "file": "src/domain/loan.ts",
+          "line": 9,
+          "root": "fullstack",
+          "snippet": "export function decideLoan(request: Request, now: Date): Decision {"
+        }
+      ],
+      "id": "mod:fullstack/src/domain",
+      "kind": "module",
+      "layer": "domain",
+      "name": "domain",
+      "origin": "scanner",
+      "parent": "app:fullstack/.",
+      "properties": {
+        "files": 2,
+        "keyFiles": [
+          {
+            "file": "src/domain/loan.ts",
+            "importedBy": 3
+          },
+          {
+            "file": "src/domain/late-fee.ts",
+            "importedBy": 1
+          }
+        ],
+        "layerSource": "naming convention (inferred)",
+        "path": "src/domain"
+      },
+      "responsibilities": "Decides whether a loan is allowed and what a late return costs. Pure functions; time is an argument.",
+      "root": "fullstack",
+      "rules": [
+        {
+          "evidence": [
+            {
+              "endLine": 2,
+              "file": "src/domain/loan.ts",
+              "line": 1,
+              "root": "fullstack",
+              "snippet": "export const MAX_OPEN_LOANS = 3;"
+            }
+          ],
+          "text": "At most 3 open loans per member and 7 days per loan."
+        },
+        {
+          "evidence": [
+            {
+              "endLine": 10,
+              "file": "src/domain/loan.ts",
+              "line": 9,
+              "root": "fullstack",
+              "snippet": "export function decideLoan(request: Request, now: Date): Decision {"
+            }
+          ],
+          "text": "Checks run in order: tool available, open loans, days. The first failure is the reason shown."
+        }
+      ],
+      "tech": []
+    },
+    {
+      "annotatedBy": "analyst",
+      "cautions": [
+        {
+          "evidence": [
+            {
+              "file": "src/server/returning.ts",
+              "line": 25,
+              "root": "fullstack",
+              "snippet": "if (fee) await chargeFee(fee.id, fee.cents);"
+            }
+          ],
+          "text": "When the charge fails, the fee row stays and the action throws, but nothing retries it."
+        }
+      ],
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "file": "src/server/borrowing.ts",
+          "line": 8,
+          "root": "fullstack",
+          "snippet": "export async function borrow(input: { memberId: string; toolId: string; days: number }, now = new Date()) {"
+        },
+        {
+          "extractor": "scanner:modules",
+          "file": "src/server/catalog.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { and, count, eq, isNull, ne } from 'drizzle-orm';"
+        }
+      ],
+      "id": "mod:fullstack/src/server",
+      "kind": "module",
+      "layer": "domain",
+      "name": "server",
+      "origin": "scanner",
+      "parent": "app:fullstack/.",
+      "properties": {
+        "files": 7,
+        "keyFiles": [
+          {
+            "file": "src/server/catalog.ts",
+            "importedBy": 6
+          },
+          {
+            "file": "src/server/session.ts",
+            "importedBy": 5
+          },
+          {
+            "file": "src/server/audit.ts",
+            "importedBy": 4
+          },
+          {
+            "file": "src/server/borrowing.ts",
+            "importedBy": 1
+          },
+          {
+            "file": "src/server/payments.ts",
+            "importedBy": 1
+          },
+          {
+            "file": "src/server/reminders.ts",
+            "importedBy": 1
+          },
+          {
+            "file": "src/server/returning.ts",
+            "importedBy": 1
+          }
+        ],
+        "layerSource": "naming convention (inferred)",
+        "path": "src/server"
+      },
+      "responsibilities": "Use cases: each one opens the transaction, reads, asks the domain and writes.",
+      "root": "fullstack",
+      "rules": [
+        {
+          "evidence": [
+            {
+              "endLine": 6,
+              "file": "src/server/audit.ts",
+              "line": 4,
+              "root": "fullstack",
+              "snippet": "// Takes the caller's transaction on purpose: the change and its record are saved together, or neither is."
+            }
+          ],
+          "text": "The change and its audit record share one transaction: audit takes the caller's tx."
+        },
+        {
+          "evidence": [
+            {
+              "endLine": 25,
+              "file": "src/server/returning.ts",
+              "line": 24,
+              "root": "fullstack",
+              "snippet": "// Charged after the commit: a payment outage never keeps a tool on loan."
+            }
+          ],
+          "text": "The late fee is charged after the commit, so a payment outage never keeps a tool on loan."
+        }
+      ],
+      "tech": []
+    },
+    {
+      "annotatedBy": "analyst",
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:modules",
+          "file": "src/ui/button.tsx",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import type { ReactNode } from 'react';"
+        },
+        {
+          "file": "src/ui/tool-card.tsx",
+          "line": 3,
+          "root": "fullstack",
+          "snippet": "export const ToolCard = ({ tool }: { tool: { id: string; name: string } }) => ("
+        }
+      ],
+      "id": "mod:fullstack/src/ui",
+      "kind": "module",
+      "layer": "presentation",
+      "name": "ui",
+      "origin": "scanner",
+      "parent": "app:fullstack/.",
+      "properties": {
+        "files": 4,
+        "keyFiles": [
+          {
+            "file": "src/ui/button.tsx",
+            "importedBy": 3
+          },
+          {
+            "file": "src/ui/loan-card.tsx",
+            "importedBy": 1
+          },
+          {
+            "file": "src/ui/shell.tsx",
+            "importedBy": 1
+          },
+          {
+            "file": "src/ui/tool-card.tsx",
+            "importedBy": 1
+          }
+        ],
+        "layerSource": "naming convention (inferred)",
+        "path": "src/ui"
+      },
+      "responsibilities": "Presentational components without data access.",
+      "root": "fullstack",
+      "tech": []
+    }
+  ],
+  "flows": [],
+  "generator": {
+    "analyst": true,
+    "declared": false,
+    "name": "archimaps",
+    "version": "0.2.0"
+  },
+  "guide": {
+    "changes": [
+      {
+        "components": [
+          "mod:fullstack/src/domain"
+        ],
+        "evidence": [
+          {
+            "endLine": 2,
+            "file": "src/domain/loan.ts",
+            "line": 1,
+            "root": "fullstack",
+            "snippet": "export const MAX_OPEN_LOANS = 3;"
+          }
+        ],
+        "task": "Change a borrowing limit",
+        "where": "Edit MAX_OPEN_LOANS or MAX_DAYS. Nothing else repeats the numbers."
+      },
+      {
+        "components": [
+          "mod:fullstack/src/server",
+          "mod:fullstack/src/app"
+        ],
+        "evidence": [
+          {
+            "file": "src/server/borrowing.ts",
+            "line": 8,
+            "root": "fullstack",
+            "snippet": "export async function borrow(input: { memberId: string; toolId: string; days: number }, now = new Date()) {"
+          }
+        ],
+        "task": "Add a new write",
+        "where": "Create a use case in src/server that takes the transaction through audit, and call it from a Server Action that starts with requireMember or requireAdmin."
+      }
+    ],
+    "concepts": [
+      {
+        "definition": "Something in the shed. It is available, on loan or retired; the status decides whether it can be borrowed.",
+        "evidence": [
+          {
+            "endLine": 19,
+            "file": "src/db/schema.ts",
+            "line": 15,
+            "root": "fullstack",
+            "snippet": "export const tools = pgTable('tools', {"
+          }
+        ],
+        "name": "Tool"
+      },
+      {
+        "definition": "One member holding one tool until a due date. It is open while returned_at is null; there is no status column.",
+        "evidence": [
+          {
+            "endLine": 33,
+            "file": "src/db/schema.ts",
+            "line": 21,
+            "root": "fullstack",
+            "snippet": "export const loans = pgTable("
+          }
+        ],
+        "name": "Loan"
+      },
+      {
+        "definition": "1.50 per started day after the due date, capped at 30.00.",
+        "evidence": [
+          {
+            "endLine": 7,
+            "file": "src/domain/late-fee.ts",
+            "line": 3,
+            "root": "fullstack",
+            "snippet": "const CENTS_PER_DAY = 150;"
+          }
+        ],
+        "name": "Late fee"
+      }
+    ],
+    "decisions": [
+      {
+        "detail": "Limits and fees change often and must be testable to the minute without a database, so src/domain never imports the database, the framework or the clock.",
+        "evidence": [
+          {
+            "file": "docs/adr/0001-rules-are-pure.md",
+            "line": 3,
+            "root": "fullstack",
+            "snippet": "`src/domain` never imports the database, the framework or the clock. Use cases in `src/server` read the data, ask the domain for a decision and write the result."
+          }
+        ],
+        "title": "Borrowing rules are pure functions"
+      },
+      {
+        "detail": "A partial unique index backs the row lock. The lock gives the second person a message; the index makes the mistake impossible.",
+        "evidence": [
+          {
+            "file": "docs/adr/0002-one-open-loan-per-tool.md",
+            "line": 3,
+            "root": "fullstack",
+            "snippet": "A partial unique index allows a single open loan per tool. The use case also locks the tool row, so the second person gets a message instead of an error."
+          },
+          {
+            "file": "src/db/schema.ts",
+            "line": 32,
+            "root": "fullstack",
+            "snippet": "(t) => [uniqueIndex('one_open_loan_per_tool').on(t.toolId).where(sql`returned_at is null`)],"
+          }
+        ],
+        "title": "The database has the last word on double loans"
+      }
+    ],
+    "overview": "Toolshed lets neighbours borrow tools from a shared shed. It is one Next.js application: pages and Server Actions call use cases in src/server, which read PostgreSQL, ask pure functions in src/domain for a decision and write the result in one transaction. The only outside system is Stripe, for late fees.",
+    "perspectives": {
+      "dataflow": "Every write follows the same shape: identify the member, open a transaction, lock, decide, write, audit. Start with Borrow a tool.",
+      "infra": "Compose runs the application and PostgreSQL on one machine. CI runs the tests on pull requests; nothing in this repository deploys.",
+      "service": "Two areas carry the product, Borrowing and Returning. Both depend on Catalog, Access and Storage; Returning also borrows the definition of late from Borrowing.",
+      "system": "Everything runs in one process. Read it as three steps: app receives, server orchestrates, domain decides. Only server talks to the database and to Stripe."
+    },
+    "readFirst": [
+      {
+        "evidence": [
+          {
+            "file": "src/server/borrowing.ts",
+            "line": 8,
+            "root": "fullstack",
+            "snippet": "export async function borrow(input: { memberId: string; toolId: string; days: number }, now = new Date()) {"
+          }
+        ],
+        "title": "src/server/borrowing.ts",
+        "why": "The shape every write follows, in 22 lines."
+      },
+      {
+        "evidence": [
+          {
+            "file": "src/domain/loan.ts",
+            "line": 9,
+            "root": "fullstack",
+            "snippet": "export function decideLoan(request: Request, now: Date): Decision {"
+          }
+        ],
+        "title": "src/domain/loan.ts",
+        "why": "All the rules about who may borrow what."
+      }
+    ]
+  },
+  "lifecycles": [
+    {
+      "description": "The status column of a tool.",
+      "entity": "tools",
+      "id": "lifecycle:tool-status",
+      "name": "Tool status",
+      "origin": "analyst",
+      "states": [
+        "available",
+        "on_loan",
+        "retired"
+      ],
+      "transitions": [
+        {
+          "evidence": [
+            {
+              "file": "src/server/borrowing.ts",
+              "line": 18,
+              "root": "fullstack",
+              "snippet": "await tx.update(tools).set({ status: 'on_loan' }).where(eq(tools.id, tool.id));"
+            }
+          ],
+          "from": "available",
+          "to": "on_loan",
+          "trigger": "borrow"
+        },
+        {
+          "evidence": [
+            {
+              "file": "src/server/returning.ts",
+              "line": 16,
+              "root": "fullstack",
+              "snippet": "await tx.update(tools).set({ status: 'available' }).where(eq(tools.id, loan.toolId));"
+            }
+          ],
+          "from": "on_loan",
+          "to": "available",
+          "trigger": "giveBack"
+        },
+        {
+          "evidence": [
+            {
+              "file": "src/server/catalog.ts",
+              "line": 22,
+              "root": "fullstack",
+              "snippet": "await tx.update(tools).set({ status: 'retired' }).where(and(eq(tools.id, toolId), eq(tools.status, 'available')));"
+            }
+          ],
+          "from": "available",
+          "to": "retired",
+          "trigger": "retire (admin)"
+        }
+      ]
+    }
+  ],
+  "limitations": [
+    "Dynamic behaviour (reflection, service discovery, runtime-computed URLs/topics) cannot be resolved statically; such items are marked unverified."
+  ],
+  "parseErrors": [],
+  "project": {
+    "name": "Toolshed",
+    "roots": [
+      {
+        "id": "fullstack",
+        "path": "../../../tests/archimaps/fixtures/fullstack"
+      }
+    ]
+  },
+  "relations": [
+    {
+      "confidence": "confirmed",
+      "count": 4,
+      "evidence": [
+        {
+          "extractor": "scanner:imports",
+          "file": "scripts/grant-admin.ts",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import { getDb } from '../src/db/client';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "scripts/grant-admin.ts",
+          "line": 3,
+          "root": "fullstack",
+          "snippet": "import { members } from '../src/db/schema';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/session.ts",
+          "line": 4,
+          "root": "fullstack",
+          "snippet": "import { getDb } from '@/db/client';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/session.ts",
+          "line": 5,
+          "root": "fullstack",
+          "snippet": "import { members, sessions } from '@/db/schema';"
+        }
+      ],
+      "from": "area:access",
+      "id": "code-dependency:area:access->area:storage-and-audit",
+      "kind": "code-dependency",
+      "labels": [
+        "import"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "area:storage-and-audit"
+    },
+    {
+      "confidence": "confirmed",
+      "count": 1,
+      "evidence": [
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/(shed)/tools/[id]/actions.ts",
+          "line": 5,
+          "root": "fullstack",
+          "snippet": "import { requireMember } from '@/server/session';"
+        }
+      ],
+      "from": "area:borrowing",
+      "id": "code-dependency:area:borrowing->area:access",
+      "kind": "code-dependency",
+      "labels": [
+        "import"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "area:access"
+    },
+    {
+      "confidence": "confirmed",
+      "count": 4,
+      "evidence": [
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/(shed)/tools/[id]/page.tsx",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { getTool } from '@/server/catalog';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/(shed)/tools/page.tsx",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { listTools } from '@/server/catalog';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/(shed)/tools/page.tsx",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import { ToolCard } from '@/ui/tool-card';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/borrowing.ts",
+          "line": 6,
+          "root": "fullstack",
+          "snippet": "import { openLoanCount } from './catalog';"
+        }
+      ],
+      "from": "area:borrowing",
+      "id": "code-dependency:area:borrowing->area:catalog",
+      "kind": "code-dependency",
+      "labels": [
+        "import"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "area:catalog"
+    },
+    {
+      "confidence": "confirmed",
+      "count": 3,
+      "evidence": [
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/borrowing.ts",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import { getDb } from '@/db/client';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/borrowing.ts",
+          "line": 3,
+          "root": "fullstack",
+          "snippet": "import { loans, tools } from '@/db/schema';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/borrowing.ts",
+          "line": 5,
+          "root": "fullstack",
+          "snippet": "import { audit } from './audit';"
+        }
+      ],
+      "from": "area:borrowing",
+      "id": "code-dependency:area:borrowing->area:storage-and-audit",
+      "kind": "code-dependency",
+      "labels": [
+        "import"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "area:storage-and-audit"
+    },
+    {
+      "confidence": "confirmed",
+      "count": 2,
+      "evidence": [
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/admin/tools/actions.ts",
+          "line": 3,
+          "root": "fullstack",
+          "snippet": "import { requireAdmin } from '@/server/session';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/admin/tools/page.tsx",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import { requireAdmin } from '@/server/session';"
+        }
+      ],
+      "from": "area:catalog",
+      "id": "code-dependency:area:catalog->area:access",
+      "kind": "code-dependency",
+      "labels": [
+        "import"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "area:access"
+    },
+    {
+      "confidence": "confirmed",
+      "count": 3,
+      "evidence": [
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/catalog.ts",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import { getDb, type Tx } from '@/db/client';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/catalog.ts",
+          "line": 3,
+          "root": "fullstack",
+          "snippet": "import { loans, tools } from '@/db/schema';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/catalog.ts",
+          "line": 4,
+          "root": "fullstack",
+          "snippet": "import { audit } from './audit';"
+        }
+      ],
+      "from": "area:catalog",
+      "id": "code-dependency:area:catalog->area:storage-and-audit",
+      "kind": "code-dependency",
+      "labels": [
+        "import"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "area:storage-and-audit"
+    },
+    {
+      "confidence": "confirmed",
+      "count": 2,
+      "evidence": [
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/(shed)/loans/actions.ts",
+          "line": 4,
+          "root": "fullstack",
+          "snippet": "import { requireMember } from '@/server/session';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/(shed)/loans/page.tsx",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import { requireMember } from '@/server/session';"
+        }
+      ],
+      "from": "area:returning",
+      "id": "code-dependency:area:returning->area:access",
+      "kind": "code-dependency",
+      "labels": [
+        "import"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "area:access"
+    },
+    {
+      "confidence": "confirmed",
+      "count": 1,
+      "evidence": [
+        {
+          "extractor": "scanner:imports",
+          "file": "src/domain/late-fee.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { isLate } from './loan';"
+        }
+      ],
+      "from": "area:returning",
+      "id": "code-dependency:area:returning->area:borrowing",
+      "kind": "code-dependency",
+      "labels": [
+        "import"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "area:borrowing"
+    },
+    {
+      "confidence": "confirmed",
+      "count": 1,
+      "evidence": [
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/(shed)/loans/page.tsx",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { openLoans } from '@/server/catalog';"
+        }
+      ],
+      "from": "area:returning",
+      "id": "code-dependency:area:returning->area:catalog",
+      "kind": "code-dependency",
+      "labels": [
+        "import"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "area:catalog"
+    },
+    {
+      "confidence": "confirmed",
+      "count": 6,
+      "evidence": [
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/reminders.ts",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import { getDb } from '@/db/client';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/reminders.ts",
+          "line": 3,
+          "root": "fullstack",
+          "snippet": "import { loans } from '@/db/schema';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/reminders.ts",
+          "line": 4,
+          "root": "fullstack",
+          "snippet": "import { audit } from './audit';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/returning.ts",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import { getDb } from '@/db/client';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/returning.ts",
+          "line": 3,
+          "root": "fullstack",
+          "snippet": "import { fees, loans, tools } from '@/db/schema';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/returning.ts",
+          "line": 5,
+          "root": "fullstack",
+          "snippet": "import { audit } from './audit';"
+        }
+      ],
+      "from": "area:returning",
+      "id": "code-dependency:area:returning->area:storage-and-audit",
+      "kind": "code-dependency",
+      "labels": [
+        "import"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "area:storage-and-audit"
+    },
+    {
+      "confidence": "confirmed",
+      "count": 4,
+      "evidence": [
+        {
+          "extractor": "scanner:imports",
+          "file": "scripts/grant-admin.ts",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import { getDb } from '../src/db/client';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "scripts/grant-admin.ts",
+          "line": 3,
+          "root": "fullstack",
+          "snippet": "import { members } from '../src/db/schema';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "scripts/seed.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { getDb } from '../src/db/client';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "scripts/seed.ts",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import { tools } from '../src/db/schema';"
+        }
+      ],
+      "from": "mod:fullstack/scripts",
+      "id": "code-dependency:mod:fullstack/scripts->mod:fullstack/src/db",
+      "kind": "code-dependency",
+      "labels": [
+        "import"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "mod:fullstack/src/db"
+    },
+    {
+      "confidence": "confirmed",
+      "count": 13,
+      "evidence": [
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/(shed)/loans/actions.ts",
+          "line": 3,
+          "root": "fullstack",
+          "snippet": "import { giveBack } from '@/server/returning';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/(shed)/loans/actions.ts",
+          "line": 4,
+          "root": "fullstack",
+          "snippet": "import { requireMember } from '@/server/session';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/(shed)/loans/page.tsx",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { openLoans } from '@/server/catalog';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/(shed)/loans/page.tsx",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import { requireMember } from '@/server/session';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/(shed)/tools/[id]/actions.ts",
+          "line": 4,
+          "root": "fullstack",
+          "snippet": "import { borrow } from '@/server/borrowing';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/(shed)/tools/[id]/actions.ts",
+          "line": 5,
+          "root": "fullstack",
+          "snippet": "import { requireMember } from '@/server/session';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/(shed)/tools/[id]/page.tsx",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { getTool } from '@/server/catalog';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/(shed)/tools/page.tsx",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { listTools } from '@/server/catalog';"
+        }
+      ],
+      "evidenceMore": 5,
+      "from": "mod:fullstack/src/app",
+      "id": "code-dependency:mod:fullstack/src/app->mod:fullstack/src/server",
+      "kind": "code-dependency",
+      "labels": [
+        "import"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "mod:fullstack/src/server"
+    },
+    {
+      "confidence": "confirmed",
+      "count": 4,
+      "evidence": [
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/(shed)/loans/page.tsx",
+          "line": 3,
+          "root": "fullstack",
+          "snippet": "import { LoanCard } from '@/ui/loan-card';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/(shed)/tools/[id]/page.tsx",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import { Button } from '@/ui/button';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/(shed)/tools/page.tsx",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import { ToolCard } from '@/ui/tool-card';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/app/layout.tsx",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import { Shell } from '@/ui/shell';"
+        }
+      ],
+      "from": "mod:fullstack/src/app",
+      "id": "code-dependency:mod:fullstack/src/app->mod:fullstack/src/ui",
+      "kind": "code-dependency",
+      "labels": [
+        "import"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "mod:fullstack/src/ui"
+    },
+    {
+      "confidence": "confirmed",
+      "count": 12,
+      "evidence": [
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/audit.ts",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import type { Tx } from '@/db/client';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/audit.ts",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import { auditLog } from '@/db/schema';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/borrowing.ts",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import { getDb } from '@/db/client';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/borrowing.ts",
+          "line": 3,
+          "root": "fullstack",
+          "snippet": "import { loans, tools } from '@/db/schema';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/catalog.ts",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import { getDb, type Tx } from '@/db/client';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/catalog.ts",
+          "line": 3,
+          "root": "fullstack",
+          "snippet": "import { loans, tools } from '@/db/schema';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/reminders.ts",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import { getDb } from '@/db/client';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/reminders.ts",
+          "line": 3,
+          "root": "fullstack",
+          "snippet": "import { loans } from '@/db/schema';"
+        }
+      ],
+      "evidenceMore": 4,
+      "from": "mod:fullstack/src/server",
+      "id": "code-dependency:mod:fullstack/src/server->mod:fullstack/src/db",
+      "kind": "code-dependency",
+      "labels": [
+        "import"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "mod:fullstack/src/db"
+    },
+    {
+      "confidence": "confirmed",
+      "count": 2,
+      "evidence": [
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/borrowing.ts",
+          "line": 4,
+          "root": "fullstack",
+          "snippet": "import { decideLoan } from '@/domain/loan';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/returning.ts",
+          "line": 4,
+          "root": "fullstack",
+          "snippet": "import { lateFee } from '@/domain/late-fee';"
+        }
+      ],
+      "from": "mod:fullstack/src/server",
+      "id": "code-dependency:mod:fullstack/src/server->mod:fullstack/src/domain",
+      "kind": "code-dependency",
+      "labels": [
+        "import"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "mod:fullstack/src/domain"
+    },
+    {
+      "confidence": "confirmed",
+      "count": 1,
+      "evidence": [
+        {
+          "extractor": "scanner:imports",
+          "file": "src/ui/loan-card.tsx",
+          "line": 1,
+          "root": "fullstack",
+          "snippet": "import { isLate } from '@/domain/loan';"
+        }
+      ],
+      "from": "mod:fullstack/src/ui",
+      "id": "code-dependency:mod:fullstack/src/ui->mod:fullstack/src/domain",
+      "kind": "code-dependency",
+      "labels": [
+        "import"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "mod:fullstack/src/domain"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 7,
+          "root": "fullstack",
+          "snippet": "DATABASE_URL: postgres://***@db:5432/toolshed"
+        }
+      ],
+      "from": "app:fullstack/.",
+      "id": "config:app:fullstack/.->database:fullstack/compose/db",
+      "kind": "config",
+      "labels": [
+        "DATABASE_URL"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "database:fullstack/compose/db"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 3,
+          "root": "fullstack",
+          "snippet": "build: ."
+        }
+      ],
+      "from": "ctr:fullstack/compose/web",
+      "id": "deployment:ctr:fullstack/compose/web->app:fullstack/.",
+      "kind": "deployment",
+      "labels": [
+        "runs"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "app:fullstack/."
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 11,
+          "root": "fullstack",
+          "snippet": "- db"
+        }
+      ],
+      "from": "ctr:fullstack/compose/web",
+      "id": "deployment:ctr:fullstack/compose/web->database:fullstack/compose/db",
+      "kind": "deployment",
+      "labels": [
+        "starts after (depends_on)"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "to": "database:fullstack/compose/db"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:runtime:compose",
+          "file": "docker-compose.yml",
+          "line": 7,
+          "root": "fullstack",
+          "snippet": "DATABASE_URL: postgres://***@db:5432/toolshed"
+        },
+        {
+          "extractor": "scanner:clients:import",
+          "file": "src/db/client.ts",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import postgres from 'postgres';"
+        },
+        {
+          "extractor": "scanner:clients:env",
+          "file": "src/db/client.ts",
+          "line": 4,
+          "root": "fullstack",
+          "snippet": "const create = () => drizzle(postgres(process.env.DATABASE_URL!));"
+        }
+      ],
+      "from": "app:fullstack/.",
+      "id": "runtime-call:app:fullstack/.->database:fullstack/compose/db",
+      "kind": "runtime-call",
+      "labels": [
+        "DATABASE_URL"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "protocol": "PostgreSQL",
+      "to": "database:fullstack/compose/db"
+    },
+    {
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "extractor": "scanner:clients:http",
+          "file": "src/server/payments.ts",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "const response = await fetch('https://api.stripe.com/v1/payment_intents', {"
+        }
+      ],
+      "from": "app:fullstack/.",
+      "id": "runtime-call:app:fullstack/.->ext:stripe",
+      "kind": "runtime-call",
+      "labels": [
+        "/v1/payment_intents"
+      ],
+      "mode": "sync",
+      "origin": "scanner",
+      "protocol": "HTTP",
+      "to": "ext:stripe"
+    }
+  ],
+  "risks": [],
+  "schemaVersion": "1.0",
+  "source": [
+    {
+      "commit": "4dbd0bad631842e5eeb7592a9f4e917bc4a606c4",
+      "committedAt": "2026-12-21T17:57:13-03:00",
+      "root": "fullstack",
+      "uncommitted": 36
+    }
+  ],
+  "sourceHashes": {
+    "fullstack/.github/workflows/ci.yml": "adeea171f8ed",
+    "fullstack/README.md": "65d84305af60",
+    "fullstack/docker-compose.yml": "ede2bf57ba20",
+    "fullstack/docs/adr/0001-rules-are-pure.md": "5dd68c22aca7",
+    "fullstack/docs/adr/0002-one-open-loan-per-tool.md": "1cf21e87799f",
+    "fullstack/package.json": "57e5cd4fc1d7",
+    "fullstack/scripts/grant-admin.ts": "f65727449fd0",
+    "fullstack/scripts/seed.ts": "40200a12ee9f",
+    "fullstack/src/app/(shed)/loans/actions.ts": "103b8b914c3d",
+    "fullstack/src/app/(shed)/loans/page.tsx": "8618e6e3c57b",
+    "fullstack/src/app/(shed)/tools/[id]/actions.ts": "c7c26ae25e4b",
+    "fullstack/src/app/(shed)/tools/[id]/page.tsx": "d0f7df03dba0",
+    "fullstack/src/app/(shed)/tools/page.tsx": "2cb8e5d0b63c",
+    "fullstack/src/app/admin/tools/actions.ts": "795c588e1b50",
+    "fullstack/src/app/admin/tools/page.tsx": "8d79cca088bc",
+    "fullstack/src/app/api/health/route.ts": "81a811745240",
+    "fullstack/src/app/api/reminders/route.ts": "294baf1e8cfc",
+    "fullstack/src/app/layout.tsx": "bd94e0d277e6",
+    "fullstack/src/db/client.ts": "de86812efb5e",
+    "fullstack/src/db/schema.ts": "221f0348cecb",
+    "fullstack/src/domain/late-fee.ts": "3a15d3e1d7bd",
+    "fullstack/src/domain/loan.ts": "7aa5e7679aef",
+    "fullstack/src/server/audit.ts": "2ee60904c11e",
+    "fullstack/src/server/borrowing.ts": "61beda162759",
+    "fullstack/src/server/catalog.ts": "8c024728e931",
+    "fullstack/src/server/payments.ts": "4fa3a80b08ec",
+    "fullstack/src/server/reminders.ts": "4402f0cd735b",
+    "fullstack/src/server/returning.ts": "a5a298a13588",
+    "fullstack/src/server/session.ts": "01a796c76354",
+    "fullstack/src/ui/button.tsx": "3f6eac962258",
+    "fullstack/src/ui/loan-card.tsx": "9188f5ca772e",
+    "fullstack/src/ui/tool-card.tsx": "f24b5262a2ce"
+  },
+  "stats": {
+    "byLang": {
+      "doc": 3,
+      "docker": 1,
+      "env": 1,
+      "js": 28,
+      "json": 1,
+      "yaml": 2
+    },
+    "facts": 117,
+    "files": 36
+  },
+  "unknowns": [],
+  "useCases": [
+    {
+      "confidence": "confirmed",
+      "description": "The central write. Everything between the lock and the audit record happens in one transaction.",
+      "id": "usecase:borrow-a-tool",
+      "name": "Borrow a tool",
+      "origin": "analyst",
+      "steps": [
+        {
+          "component": "mod:fullstack/src/app",
+          "detail": "The page sends only the tool id; the member never comes from the form.",
+          "evidence": [
+            {
+              "endLine": 11,
+              "file": "src/app/(shed)/tools/[id]/page.tsx",
+              "line": 8,
+              "root": "fullstack",
+              "snippet": "<form action={borrowTool}>"
+            }
+          ],
+          "title": "The form posts to an action"
+        },
+        {
+          "component": "mod:fullstack/src/app",
+          "detail": "The member comes from the session cookie. Zod rejects anything that is not a tool id and a whole number of days.",
+          "evidence": [
+            {
+              "endLine": 11,
+              "file": "src/app/(shed)/tools/[id]/actions.ts",
+              "line": 10,
+              "root": "fullstack",
+              "snippet": "const member = await requireMember();"
+            }
+          ],
+          "title": "Identify and validate"
+        },
+        {
+          "component": "mod:fullstack/src/server",
+          "detail": "A second request for the same tool waits here until the first one commits.",
+          "evidence": [
+            {
+              "endLine": 11,
+              "file": "src/server/borrowing.ts",
+              "line": 10,
+              "root": "fullstack",
+              "snippet": "// Lock the tool so two people borrowing at once are answered one after the other."
+            }
+          ],
+          "title": "Lock the tool row"
+        },
+        {
+          "component": "mod:fullstack/src/server",
+          "detail": "Read inside the same transaction.",
+          "evidence": [
+            {
+              "endLine": 16,
+              "file": "src/server/catalog.ts",
+              "line": 15,
+              "root": "fullstack",
+              "snippet": "export async function openLoanCount(tx: Tx, memberId: string) {"
+            }
+          ],
+          "title": "Count open loans"
+        },
+        {
+          "component": "mod:fullstack/src/domain",
+          "detail": "A pure function answers with a due date or a reason. It does not know the database exists.",
+          "evidence": [
+            {
+              "endLine": 10,
+              "file": "src/domain/loan.ts",
+              "line": 9,
+              "root": "fullstack",
+              "snippet": "export function decideLoan(request: Request, now: Date): Decision {"
+            }
+          ],
+          "title": "Decide"
+        },
+        {
+          "component": "mod:fullstack/src/server",
+          "detail": "The loan is inserted and the tool becomes on_loan.",
+          "evidence": [
+            {
+              "endLine": 18,
+              "file": "src/server/borrowing.ts",
+              "line": 17,
+              "root": "fullstack",
+              "snippet": "const [loan] = await tx.insert(loans).values({ toolId: tool.id, memberId: input.memberId, dueAt: decision.dueAt }).returning();"
+            }
+          ],
+          "title": "Write loan and status"
+        },
+        {
+          "component": "mod:fullstack/src/db",
+          "detail": "If two open loans for one tool ever reach this point, PostgreSQL refuses the second.",
+          "evidence": [
+            {
+              "file": "src/db/schema.ts",
+              "line": 32,
+              "root": "fullstack",
+              "snippet": "(t) => [uniqueIndex('one_open_loan_per_tool').on(t.toolId).where(sql`returned_at is null`)],"
+            }
+          ],
+          "title": "The index has the last word"
+        },
+        {
+          "component": "mod:fullstack/src/server",
+          "detail": "The audit record joins the transaction. The action then redirects to the loans, or back with the reason.",
+          "evidence": [
+            {
+              "endLine": 6,
+              "file": "src/server/audit.ts",
+              "line": 5,
+              "root": "fullstack",
+              "snippet": "export async function audit(tx: Tx, action: string, subjectId: string, actorId: string) {"
+            },
+            {
+              "endLine": 14,
+              "file": "src/app/(shed)/tools/[id]/actions.ts",
+              "line": 13,
+              "root": "fullstack",
+              "snippet": "if (!result.ok) redirect(`/tools/${input.toolId}?refused=${result.reason}`);"
+            }
+          ],
+          "title": "Record and answer"
+        }
+      ],
+      "trigger": "A member presses Borrow on a tool page"
+    },
+    {
+      "confidence": "confirmed",
+      "description": "Closes the loan first and charges afterwards.",
+      "id": "usecase:return-a-tool",
+      "name": "Return a tool",
+      "origin": "analyst",
+      "steps": [
+        {
+          "component": "mod:fullstack/src/app",
+          "evidence": [
+            {
+              "endLine": 8,
+              "file": "src/app/(shed)/loans/actions.ts",
+              "line": 7,
+              "root": "fullstack",
+              "snippet": "const member = await requireMember();"
+            }
+          ],
+          "title": "The action takes the loan id"
+        },
+        {
+          "component": "mod:fullstack/src/server",
+          "detail": "The update matches only an open loan of this member, so a double click or a foreign id changes nothing.",
+          "evidence": [
+            {
+              "endLine": 15,
+              "file": "src/server/returning.ts",
+              "line": 10,
+              "root": "fullstack",
+              "snippet": "const [loan] = await tx"
+            }
+          ],
+          "title": "Close the loan"
+        },
+        {
+          "component": "mod:fullstack/src/server",
+          "evidence": [
+            {
+              "file": "src/server/returning.ts",
+              "line": 16,
+              "root": "fullstack",
+              "snippet": "await tx.update(tools).set({ status: 'available' }).where(eq(tools.id, loan.toolId));"
+            }
+          ],
+          "title": "Free the tool"
+        },
+        {
+          "component": "mod:fullstack/src/domain",
+          "detail": "Zero when on time.",
+          "evidence": [
+            {
+              "endLine": 7,
+              "file": "src/domain/late-fee.ts",
+              "line": 6,
+              "root": "fullstack",
+              "snippet": "export function lateFee(dueAt: Date, returnedAt: Date): number {"
+            }
+          ],
+          "title": "Compute the fee"
+        },
+        {
+          "component": "mod:fullstack/src/server",
+          "evidence": [
+            {
+              "file": "src/server/returning.ts",
+              "line": 21,
+              "root": "fullstack",
+              "snippet": "const [row] = await tx.insert(fees).values({ loanId: loan.id, cents }).returning();"
+            }
+          ],
+          "title": "Store the fee"
+        },
+        {
+          "component": "ext:stripe",
+          "detail": "The fee id is the idempotency key, so repeating the call never charges twice.",
+          "evidence": [
+            {
+              "endLine": 6,
+              "file": "src/server/payments.ts",
+              "line": 2,
+              "root": "fullstack",
+              "snippet": "const response = await fetch('https://api.stripe.com/v1/payment_intents', {"
+            }
+          ],
+          "title": "Charge after the commit"
+        }
+      ],
+      "trigger": "A member presses Return on a loan"
+    }
+  ],
+  "validation": {
+    "downgraded": [],
+    "droppedEvidence": [],
+    "orphanAnnotations": [],
+    "rejected": [],
+    "rules": "E1 E2 E3 C1 C2 C3 R1 R2 P1 D1 F1 G1 U1 A1 L1 K1 K2",
+    "schemaErrors": [],
+    "summary": {
+      "byConfidence": {
+        "confirmed": 33,
+        "inferred": 5
+      },
+      "components": 17,
+      "downgraded": 0,
+      "droppedEvidence": 0,
+      "flows": 0,
+      "rejected": 0,
+      "relations": 21,
+      "relocatedEvidence": 0,
+      "schemaErrors": 0,
+      "useCases": 2
+    },
+    "suppressed": [],
+    "warnings": []
+  }
+}

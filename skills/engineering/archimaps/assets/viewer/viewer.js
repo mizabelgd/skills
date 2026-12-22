@@ -40,25 +40,25 @@
   const VIEWS = {
     system: {
       title: 'System Map',
-      desc: 'Applications, services, data stores and integrations, and how they talk at runtime, read left to right from callers to what they call. Modules are folded into their application; double-click an application to open its Service Map.',
+      desc: 'The parts of this repository and the systems at its border, read left to right from callers to what they call. A single application shows its modules, the imports between them and which module talks to each store or API; double-click a unit to open its Service Map.',
       kinds: ['repo', 'application', 'service', 'frontend', 'gateway', 'function', 'job', 'database', 'cache', 'queue', 'topic', 'storage', 'external-api', 'unknown'],
       relKinds: ['runtime-call', 'async-message'], dir: 'RIGHT', lift: true,
     },
     service: {
       title: 'Service Map',
-      desc: 'Inside each unit: modules, their layers and the code dependencies between them (imports — not runtime calls). Select a unit to inspect endpoints, technologies and libraries.',
-      kinds: ['repo', 'application', 'service', 'frontend', 'library', 'function', 'module'],
+      desc: 'Inside each unit: business areas or folders, and the imports between them (not runtime calls); the number on a line counts them. Select one for its rules, key files and what to be careful with. Double-click a module to open the modules inside it.',
+      kinds: ['repo', 'application', 'service', 'frontend', 'library', 'function', 'module', 'area'],
       relKinds: ['code-dependency'], dir: 'DOWN',
     },
     dataflow: {
       title: 'Data Flow',
-      desc: 'Where data enters, how it moves and where it leaves. Dashes move along each line in the direction of travel. Pick a flow to walk through it step by step, as a map or as a sequence diagram.',
+      desc: 'Pick a use case, a flow or a request to follow it as a sequence, step by step, with its code.',
       kinds: ['application', 'service', 'frontend', 'gateway', 'function', 'job', 'database', 'cache', 'queue', 'topic', 'storage', 'external-api', 'container', 'unknown'],
       relKinds: ['runtime-call', 'async-message'], dir: 'RIGHT', lift: true, onlyConnected: true, animated: true,
     },
     infra: {
       title: 'Infrastructure Map',
-      desc: 'Environments, containers, managed resources and delivery pipelines; what runs where, what starts after what, and what is configured to reach what.',
+      desc: 'Environments, containers, managed resources and delivery pipelines; what runs where, what starts after what, and what is configured to reach what. Select a unit or container for the environment variables its code reads.',
       kinds: ['repo', 'environment', 'cluster', 'container', 'function', 'job', 'gateway', 'database', 'cache', 'queue', 'topic', 'storage', 'pipeline', 'application', 'service', 'frontend'],
       relKinds: ['deployment', 'config', 'runtime-call', 'async-message'], dir: 'DOWN', infra: true,
     },
@@ -88,6 +88,13 @@
 
   const state = {
     view: 'system',
+    board: null, // data model drawings in Data Flow: { type: 'entities' } | { type: 'lifecycle', id }
+    unfold: null, // System Map and Data Flow: show the modules inside the unit (null = when there is a single one)
+    areas: M.components.some((c) => c.kind === 'area'), // Service Map: business areas instead of folders
+    expanded: new Set(), // modules whose nested modules are drawn
+    guideOpen: false,
+    seqPref: true, // flows, use cases and requests open as a sequence diagram; the last choice is kept
+    allRequests: false,
     focus: null, // unit drilled into (service view)
     hiddenKindsByView: { system: new Set(['library']), dataflow: new Set(['library']), service: new Set(), infra: new Set() },
     ignoreFilters: false,
@@ -240,22 +247,57 @@
     return c.id;
   }
   const liftRuntime = (id) => lift(id, VIEWS.dataflow);
+
+  // How much of a unit is drawn. Modules nest: a nested one stands inside its parent until that is expanded.
+  const moduleKids = (id) => (children.get(id) || []).filter((k) => comps.get(k) && comps.get(k).kind === 'module');
+  const DEPLOYABLE = M.components.filter((c) => ['application', 'service', 'frontend', 'function'].includes(c.kind));
+  const SINGLE = DEPLOYABLE.length === 1 && moduleKids(DEPLOYABLE[0].id).length > 1;
+  const canUnfold = DEPLOYABLE.some((c) => moduleKids(c.id).length > 1);
+  const unfolded = () => canUnfold && !state.walk && (state.unfold == null ? SINGLE : state.unfold);
+  function shownModule(id) {
+    let c = comps.get(id);
+    while (c.kind === 'module' && comps.get(c.parent) && comps.get(c.parent).kind === 'module' && !(state.view === 'service' && state.expanded.has(c.parent))) c = comps.get(c.parent);
+    // a parent further up may be collapsed even when this one is expanded
+    for (let p = comps.get(c.parent); p && p.kind === 'module'; p = comps.get(p.parent)) if (!state.expanded.has(p.id)) return shownModule(p.id);
+    return c.id;
+  }
+  /** The card that stands for a component in this view, at the current level of detail. */
+  function place(id, view) {
+    const c = comps.get(id);
+    if (c && c.kind === 'module' && (view === VIEWS.service || (view.lift && unfolded()))) return shownModule(id);
+    return lift(id, view);
+  }
+  /** A runtime relation of an unfolded unit starts at the modules whose code proves it. */
+  function originsOf(r, view) {
+    const c = comps.get(r.from);
+    if (view.lift && unfolded() && c && UNIT_KINDS.has(c.kind) && RUNTIME.has(r.kind)) {
+      const mods = new Set();
+      for (const e of r.evidence || []) { const o = T.ownerOf(e.root, e.file); if (o && o.kind === 'module' && unitOf(o.id) === c.id) mods.add(shownModule(o.id)); }
+      if (mods.size) return [...mods];
+    }
+    return [place(r.from, view)];
+  }
   const groupKind = (k) => k === 'environment' || (k === 'repo' && MULTI_ROOT);
 
   function buildElements(viewKey) {
-    const view = VIEWS[viewKey];
+    if (viewKey === 'dataflow' && state.walk && state.walk.kind === 'usecase') return useCaseElements(state.walk);
+    if (viewKey === 'dataflow' && state.board && !state.walk) return boardElements(state.board);
+    const base = VIEWS[viewKey];
+    const open = base.lift && unfolded();
+    const view = open ? { ...base, kinds: [...base.kinds, 'module'], relKinds: viewKey === 'system' ? [...base.relKinds, 'code-dependency'] : base.relKinds } : base;
     const nodes = new Map();
     const edges = new Map();
     const allowKind = (k) => view.kinds.includes(k) && (k !== 'repo' || MULTI_ROOT);
     const visibleComp = (c) => c && !HK().has(c.kind) && !HC().has(c.confidence);
 
     // candidate nodes
-    let candidates = M.components.filter((c) => allowKind(c.kind));
+    let candidates = M.components.filter((c) => allowKind(c.kind) && (c.kind !== 'module' || shownModule(c.id) === c.id));
+    if (viewKey === 'service') candidates = candidates.filter((c) => c.kind !== (state.areas ? 'module' : 'area'));
     if (viewKey === 'infra') {
       const deployTargets = new Set(rels.filter((r) => r.kind === 'deployment').flatMap((r) => [r.from, r.to]));
       const configEnds = new Set(rels.filter((r) => r.kind === 'config').flatMap((r) => [r.from, r.to]));
       candidates = candidates.filter((c) => {
-        if (UNIT_KINDS.has(c.kind)) return c.kind === 'function' || (deployTargets.has(c.id) && !runBy.has(c.id));
+        if (UNIT_KINDS.has(c.kind)) return c.kind === 'function' || (c.kind !== 'library' && !runBy.has(c.id));
         if (c.kind === 'topic') return c.parent && comps.get(c.parent) && comps.get(c.parent).kind !== 'environment' ? false : !!c.parent;
         if (['database', 'cache', 'queue', 'storage', 'gateway'].includes(c.kind)) return !!c.parent || deployTargets.has(c.id) || configEnds.has(c.id) || (c.properties && c.properties.managed);
         return true;
@@ -268,7 +310,7 @@
         if (fu === state.focus) keep.add(tu);
         if (tu === state.focus) keep.add(fu);
       }
-      candidates = candidates.filter((c) => (c.kind === 'module' ? keep.has(c.parent) && c.parent === state.focus : keep.has(c.id) || c.kind === 'repo'));
+      candidates = candidates.filter((c) => (c.kind === 'module' || c.kind === 'area' ? unitOf(c.id) === state.focus : keep.has(c.id) || c.kind === 'repo'));
     }
     if (viewKey === 'system' || viewKey === 'dataflow') candidates = candidates.filter((c) => c.kind !== 'library' || rels.some((r) => RUNTIME.has(r.kind) && (r.to === c.id || r.from === c.id)));
     const candIds = new Set(candidates.map((c) => c.id));
@@ -276,20 +318,24 @@
     // edges
     for (const r of rels) {
       if (!view.relKinds.includes(r.kind) || HR().has(r.kind) || HC().has(r.confidence)) continue;
-      const f = lift(r.from, view);
-      const t = lift(r.to, view);
-      if (f === t) continue;
+      const isArea = [r.from, r.to].some((id) => comps.get(id) && comps.get(id).kind === 'area');
+      if (isArea && viewKey !== 'service') continue;
+      const t = place(r.to, base);
+      for (const f of originsOf(r, base)) {
+      if (f === t || f == null) continue;
       const fc = comps.get(f), tc = comps.get(t);
       if (!visibleComp(fc) || !visibleComp(tc)) continue;
-      if (viewKey === 'infra' && RUNTIME.has(r.kind) && !['gateway', 'function'].includes(comps.get(r.from) && comps.get(r.from).kind) && !(comps.get(r.from) && comps.get(r.from).kind === 'queue')) continue;
+      if (viewKey === 'infra' && RUNTIME.has(r.kind) && !['gateway', 'function'].includes(comps.get(r.from) && comps.get(r.from).kind) && !(comps.get(r.from) && comps.get(r.from).kind === 'queue') && !(comps.get(f) && UNIT_KINDS.has(comps.get(f).kind))) continue;
       if (viewKey === 'service' && !(candIds.has(f) && candIds.has(t))) continue;
       const key = `${f}|${t}|${r.kind}`;
-      const e = edges.get(key) || { id: 'e' + edges.size + '_' + Math.abs(hash(key)), source: f, target: t, kind: r.kind, mode: r.mode || (r.kind === 'async-message' ? 'async' : 'sync'), confs: [], labels: new Set(), relIds: [] };
+      const e = edges.get(key) || { id: 'e' + edges.size + '_' + Math.abs(hash(key)), source: f, target: t, kind: r.kind, mode: r.mode || (r.kind === 'async-message' ? 'async' : 'sync'), confs: [], labels: new Set(), relIds: [], count: 0 };
+      e.count += r.count || (r.kind === 'code-dependency' ? 1 : 0);
       e.confs.push(r.confidence);
       (r.labels || []).forEach((l) => e.labels.add(l));
       if (r.protocol && r.kind !== 'code-dependency') e.labels.add(r.protocol);
       e.relIds.push(r.id);
       edges.set(key, e);
+      }
     }
     const connected = new Set();
     for (const e of edges.values()) { connected.add(e.source); connected.add(e.target); }
@@ -305,7 +351,7 @@
 
     // isolate: the component (and what it contains) plus what it is directly related to
     if (state.isolate && !state.ignoreFilters) {
-      const iso = lift(state.isolate, view);
+      const iso = place(state.isolate, base);
       if (nodes.has(iso)) {
         const core = new Set([...descendants(iso)].filter((id) => nodes.has(id)));
         const keep = new Set(core);
@@ -342,8 +388,15 @@
     const ordered = [...nodes.values()].sort((x, y) => (hasChildren.has(y.id) - hasChildren.has(x.id)) || (tierOf(viewKey, x) - tierOf(viewKey, y))
       || (KIND_ORDER.indexOf(x.kind) - KIND_ORDER.indexOf(y.kind)) || String(x.name).localeCompare(String(y.name)));
     // one card width per view (modules have their own), so columns line up
+    const tier = (c) => {
+      const t = tierOf(viewKey, c);
+      if (!open || c.kind === 'module') return t;
+      return t <= 1 ? 0 : t === 2 ? 3 : 6 + t; // stores and outside systems come after every layer of the unit
+    };
+    const caption = (c) => [kindLabel(c.kind), c.layer ? LAYER_SHORT[c.layer] || c.layer : '', c.kind === 'module' && moduleKids(c.id).length ? `${moduleKids(c.id).length} inside` : '', c.kind === 'area' ? `${c.properties.files} files` : ''].filter(Boolean).join(' · ');
+    const counted = [...edges.values()].filter((e) => e.kind === 'code-dependency').length <= 60;
     const widthFor = { card: NODE_W, module: MOD_W };
-    for (const c of ordered) if (!hasChildren.has(c.id)) { const k = c.kind === 'module' ? 'module' : 'card'; widthFor[k] = Math.max(widthFor[k], cardWidth(c.name, widthFor[k], c.layer ? `${kindLabel(c.kind)} · ${LAYER_SHORT[c.layer] || c.layer}` : kindLabel(c.kind))); }
+    for (const c of ordered) if (!hasChildren.has(c.id)) { const k = c.kind === 'module' ? 'module' : 'card'; widthFor[k] = Math.max(widthFor[k], cardWidth(c.name, widthFor[k], caption(c))); }
     const walkNodes = new Set();
     const edgeEls = [];
     for (const e of edges.values()) {
@@ -353,8 +406,8 @@
       if (step) { walkNodes.add(e.source); walkNodes.add(e.target); }
       edgeEls.push({
         group: 'edges',
-        data: { id: e.id, source: e.source, target: e.target, kind: e.kind, mode: e.mode, conf, label: [...e.labels].slice(0, 4).join(' · '), relIds: e.relIds, step, steps: nums },
-        classes: [view.animated ? 'flowing' : '', step ? 'flow-step' : '', state.walk && !state.ignoreFilters && !step ? 'flow-other' : ''].join(' '),
+        data: { id: e.id, source: e.source, target: e.target, kind: e.kind, mode: e.mode, conf, label: e.kind === 'code-dependency' ? `${e.count} import${e.count === 1 ? '' : 's'}` : [...e.labels].slice(0, 4).join(' · '), n: String(e.count), weight: Math.min(4, 1.2 + Math.log2(e.count + 1) * 0.45), relIds: e.relIds, step, steps: nums },
+        classes: [e.kind === 'code-dependency' && counted ? 'counted' : '', view.animated ? 'flowing' : '', step ? 'flow-step' : '', state.walk && !state.ignoreFilters && !step ? 'flow-other' : ''].join(' '),
       });
     }
     for (const c of ordered) {
@@ -365,14 +418,96 @@
         data: {
           id: c.id, label: isGroup ? (['environment', 'repo'].includes(c.kind) ? c.name : `${c.name} · ${kindLabel(c.kind)}`).toUpperCase() : c.name, kind: c.kind, conf: c.confidence,
           parent: p && nodes.has(p) ? p : undefined,
-          w: isGroup ? NODE_W : widthFor[c.kind === 'module' ? 'module' : 'card'], layer: c.layer || '', tier: tierOf(viewKey, c),
+          w: isGroup ? NODE_W : widthFor[c.kind === 'module' ? 'module' : 'card'], layer: c.layer || '', caption: caption(c), tier: tier(c),
           entry: !!(c.properties && c.properties.entryPoint), exit: !!(c.properties && c.properties.exitPoint), stale: !!c.stale,
         },
         classes: [isGroup ? 'group' : 'card', c.kind === 'module' ? 'module' : '', `k-${c.kind}`, state.walk && !state.ignoreFilters && !isGroup && !walkNodes.has(c.id) ? 'walk-other' : ''].join(' '),
       });
     }
+    // An opened module is a box: imports of the files directly in its folder end at a card of their own, so lines never cross the box.
+    const own = new Set();
+    for (const e of edgeEls) for (const end of ['source', 'target']) {
+      const id = e.data[end];
+      if (!hasChildren.has(id) || comps.get(id)?.kind !== 'module') continue;
+      e.data[end] = `own:${id}`;
+      own.add(id);
+    }
+    for (const id of own) {
+      const c = comps.get(id);
+      els.push({ group: 'nodes', data: { id: `own:${id}`, own: id, parent: id, label: `files in ${c.name}/`, kind: 'module', conf: c.confidence, w: widthFor.module, layer: c.layer || '', caption: 'not in a submodule', tier: tier(c) }, classes: 'card module' });
+    }
     return els.concat(edgeEls);
   }
+  // ------------------------------------------------------------------ drawings that follow the code, not the graph
+  const LANE_W = 272;
+  function lanesOf(w) {
+    const top = (id) => { let c = comps.get(id); while (c && c.kind === 'module' && comps.get(c.parent) && comps.get(c.parent).kind === 'module') c = comps.get(c.parent); return c ? c.id : '?'; };
+    const wide = new Set(w.steps.map((s) => top(s.component))).size > 1;
+    return (s) => (wide ? top(s.component) : s.component || '?');
+  }
+  /** A use case as a swimlane: one column per component, one row per step, in the order things happen. */
+  function useCaseElements(w) {
+    // A lane is a top-level module; nested ones share it, and the panel names the exact one. Steps that all sit in one module keep their own lanes.
+    const laneOf = lanesOf(w);
+    const lanes = [...new Set(w.steps.map(laneOf))];
+    const els = [], x = (i) => i * (LANE_W + 92), y = (i) => i * (NODE_H + 42);
+    lanes.forEach((id, i) => {
+      const c = comps.get(id) || { name: 'Other files', kind: 'module', confidence: 'confirmed' };
+      els.push({ group: 'nodes', data: { id: `lane:${id}`, lane: id, label: `${c.name} · ${kindLabel(c.kind)}`.toUpperCase(), kind: c.kind, conf: 'confirmed', w: LANE_W }, classes: 'group lane' });
+      for (const [k, row] of [['a', 0], ['b', w.steps.length - 1]]) els.push({ group: 'nodes', data: { id: `lane:${id}:${k}`, label: '', kind: 'module', conf: 'confirmed', layer: '', parent: `lane:${id}`, w: LANE_W }, position: { x: x(i), y: y(row) }, classes: 'anchor', selectable: false, grabbable: false });
+    });
+    w.steps.forEach((s, i) => {
+      const c = comps.get(s.component), e = s.evidence[0];
+      els.push({ group: 'nodes', data: { id: `step:${i}`, stepIndex: i, parent: `lane:${laneOf(s)}`, label: s.title, kind: c ? c.kind : 'module', conf: 'confirmed', w: LANE_W, layer: '', caption: trunc(`${e.file.split('/').pop()}:${e.line}`, 27) }, position: { x: x(lanes.indexOf(laneOf(s))), y: y(i) }, classes: 'card step-card' });
+      if (i) els.push({ group: 'edges', data: { id: `next:${i}`, stepIndex: i, source: `step:${i - 1}`, target: `step:${i}`, kind: 'next', mode: 'sync', conf: 'confirmed', label: '', relIds: [] }, classes: 'next' });
+    });
+    return els;
+  }
+  const ENTITIES = (() => {
+    const out = new Map();
+    for (const c of M.components) if (UNIT_KINDS.has(c.kind)) for (const e of c.entities || []) out.set(`${c.id}|${e.name}`, { ...e, unit: c });
+    return out;
+  })();
+  /** One line per pair of entities. In a large model, an entity most others point at (users…) is named on their cards instead of drawing a line from each. */
+  function entityLinks() {
+    const links = new Map(), incoming = new Map();
+    for (const [k, e] of ENTITIES) for (const r of e.references || []) {
+      const t = `${e.unit.id}|${r.to}`;
+      if (t === k || !ENTITIES.has(t)) continue;
+      const id = `${k}->${t}`;
+      const l = links.get(id) || links.set(id, { from: k, to: t, fields: [] }).get(id);
+      if (r.field && !l.fields.includes(r.field)) l.fields.push(r.field);
+      (incoming.get(t) || incoming.set(t, new Set()).get(t)).add(k);
+    }
+    const hubs = new Set([...incoming].filter(([, s]) => ENTITIES.size > 12 && s.size >= 8).map(([t]) => t));
+    return { links, hubs };
+  }
+  const lifecycleById = new Map((M.lifecycles || []).map((l) => [l.id, l]));
+  function boardElements(b) {
+    const els = [];
+    const card = (id, label, kind, extra) => els.push({ group: 'nodes', data: { id, label, kind, conf: 'confirmed', w: 0, layer: '', ...extra }, classes: 'card' });
+    const line = (id, source, target, label, extra) => els.push({ group: 'edges', data: { id, source, target, label, kind: 'link', mode: 'sync', conf: 'confirmed', relIds: [], ...extra } });
+    if (b.type === 'entities') {
+      const { links, hubs } = entityLinks();
+      for (const [k, e] of ENTITIES) {
+        const to = [...links.values()].filter((l) => l.from === k && hubs.has(l.to)).map((l) => ENTITIES.get(l.to).name);
+        card(`entity:${k}`, e.name, 'entity', { entity: k, caption: [e.style || 'entity', to.length ? `→ ${to.slice(0, 2).join(', ')}${to.length > 2 ? ` +${to.length - 2}` : ''}` : ''].filter(Boolean).join(' · ') });
+      }
+      const drawn = [...links.values()].filter((l) => !hubs.has(l.to));
+      for (const l of drawn) line(`ref:${l.from}->${l.to}`, `entity:${l.from}`, `entity:${l.to}`, trunc(l.fields.join(', '), 34), { entity: l.from, quiet: drawn.length > 14 ? 1 : 0 });
+    } else {
+      const l = lifecycleById.get(b.id);
+      if (l) {
+        l.states.forEach((s, i) => card(`state:${s}`, s, 'state', { state: s, caption: i === 0 ? 'initial state' : 'state' }));
+        l.transitions.forEach((t, i) => line(`tr:${i}`, `state:${t.from}`, `state:${t.to}`, trunc(t.trigger || '', 34), { transition: i }));
+      }
+    }
+    const w = Math.max(NODE_W, ...els.filter((e) => e.group === 'nodes').map((e) => cardWidth(e.data.label, NODE_W, e.data.caption)));
+    for (const e of els) if (e.group === 'nodes') e.data.w = w;
+    return els;
+  }
+  const special = () => state.view === 'dataflow' && ((state.walk && state.walk.kind === 'usecase') || (!state.walk && state.board));
+
   function ancestorsInView(id, parents) {
     const out = [];
     let p = parents.get(id);
@@ -381,7 +516,7 @@
   }
   function unitOf(id) {
     let c = comps.get(id);
-    while (c && c.kind === 'module' && c.parent) c = comps.get(c.parent);
+    while (c && (c.kind === 'module' || c.kind === 'area') && c.parent) c = comps.get(c.parent);
     return c ? c.id : id;
   }
   function hash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; }
@@ -390,8 +525,8 @@
   const bgCache = new Map();
   function nodeBg(ele) {
     const d = ele.data();
-    const key = `${state.theme}|${state.view}|${d.kind}|${d.w}|${d.entry}|${d.exit}|${d.stale}|${d.layer}`;
-    if (!bgCache.has(key)) bgCache.set(key, svgUri(I.nodeSvg(d.kind, colors.icon, { width: d.w, height: NODE_H, fontCss: captionFontCss, caption: d.layer ? `${kindLabel(d.kind)} · ${LAYER_SHORT[d.layer] || d.layer}` : undefined, entry: d.entry && state.view === 'dataflow', exit: d.exit && state.view === 'dataflow', stale: d.stale })));
+    const key = `${state.theme}|${state.view}|${d.kind}|${d.w}|${d.entry}|${d.exit}|${d.stale}|${d.caption}`;
+    if (!bgCache.has(key)) bgCache.set(key, svgUri(I.nodeSvg(d.kind, colors.icon, { width: d.w, height: NODE_H, fontCss: captionFontCss, caption: d.caption || undefined, entry: d.entry && state.view === 'dataflow', exit: d.exit && state.view === 'dataflow', stale: d.stale })));
     return bgCache.get(key);
   }
 
@@ -438,7 +573,14 @@
       { selector: 'edge.flowing[mode = "async"]', style: { 'line-dash-pattern': [1.5, 7], width: 3 } },
       { selector: 'edge.flowing[conf = "inferred"]', style: { opacity: 0.55 } },
       { selector: 'edge.flowing[conf = "unverified"]', style: { opacity: 0.32 } },
-      { selector: 'edge.labels-on, edge.show-label', style: { 'text-opacity': 1 } },
+      { selector: 'edge.counted', style: { width: 'data(weight)', label: 'data(n)', 'font-family': MONO, 'font-size': 11, 'text-rotation': 'none', 'text-opacity': 1, 'text-background-padding': 3 } },
+      { selector: 'edge[kind = "link"]', style: { 'target-arrow-shape': 'triangle', width: 2, 'text-opacity': 1, 'text-rotation': 'none', 'font-family': MONO } },
+      { selector: 'edge[?quiet]', style: { 'text-opacity': 0, width: 1.6 } },
+      { selector: 'edge[?quiet].hl', style: { 'text-opacity': 1, width: 2.6 } },
+      { selector: 'node.anchor', style: { opacity: 0, 'background-image': 'none', width: LANE_W, height: NODE_H, events: 'no' } },
+      { selector: 'node.lane', style: { 'background-opacity': 0.4, 'font-size': 15 } },
+      { selector: 'edge.next', style: { 'curve-style': 'round-taxi', 'taxi-direction': 'downward', 'taxi-turn': '50%', 'taxi-radius': 8, 'line-color': colors.warn, 'target-arrow-color': colors.warn, width: 2.6 } },
+      { selector: 'edge.labels-on, edge.show-label', style: { 'text-opacity': 1, label: 'data(label)' } },
       { selector: '.faded', style: { opacity: 0.14 } },
       { selector: 'edge.faded', style: { opacity: 0.07 } },
       { selector: 'node.hl', style: { 'border-color': colors.accent, 'border-width': 1.5 } },
@@ -452,6 +594,7 @@
         'line-color': colors.warn, 'target-arrow-color': colors.warn, width: 3.2, opacity: 1, 'z-index': 20,
       } },
       { selector: 'edge.flow-current', style: { 'line-color': colors.accent, 'target-arrow-color': colors.accent, width: 4.6, 'z-index': 30 } },
+      { selector: 'node.flow-current', style: { 'border-color': colors.accent, 'border-width': 2.5, 'underlay-color': colors.accent, 'underlay-opacity': 0.14, 'underlay-padding': 4 } },
       { selector: 'edge.flow-other', style: { opacity: 0.1 } },
       { selector: 'node.walk-other', style: { opacity: 0.3 } },
       { selector: 'node.picking-origin', style: { 'border-color': colors.accent, 'border-width': 2.5 } },
@@ -480,17 +623,19 @@
 
   const FIT_PAD = 52;
   function layoutOptions(viewKey, n) {
-    const v = VIEWS[viewKey];
+    if (special() && state.walk) return { name: 'preset', fit: false, padding: FIT_PAD };
+    const board = special() ? state.board : null;
+    const v = board ? { dir: board.type === 'entities' ? 'RIGHT' : 'DOWN' } : VIEWS[viewKey];
     if (!window.ELK || n > 700) return { name: 'cose', animate: false, padding: FIT_PAD, nodeRepulsion: 9000, idealEdgeLength: 120, nodeDimensionsIncludeLabels: true };
     // Shared by the root and by every group: ELK reads placement options from each node's own graph.
     const graph = {
-      'elk.algorithm': 'layered', 'elk.direction': v.dir, 'elk.partitioning.activate': true,
+      'elk.algorithm': 'layered', 'elk.direction': v.dir, 'elk.partitioning.activate': !board,
       'elk.edgeRouting': 'ORTHOGONAL',
       'elk.layered.spacing.nodeNodeBetweenLayers': viewKey === 'service' ? 56 : v.dir === 'RIGHT' ? 72 : 80,
       'elk.spacing.nodeNode': 26, 'elk.spacing.componentComponent': 56, 'elk.spacing.edgeNode': 18, 'elk.spacing.edgeEdge': 10,
       'elk.layered.spacing.edgeNodeBetweenLayers': 20, 'elk.layered.spacing.edgeEdgeBetweenLayers': 10,
       // the Service Map is mostly separate units: pack them into a block instead of one long row
-      'elk.separateConnectedComponents': viewKey === 'service', 'elk.aspectRatio': 1.6,
+      'elk.separateConnectedComponents': viewKey === 'service' || Boolean(board), 'elk.aspectRatio': 1.6,
       'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
       'elk.layered.crossingMinimization.strategy': 'LAYER_SWEEP',
       'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
@@ -505,7 +650,7 @@
       nodeLayoutOptions: (node) => (node.isParent()
         // (with INCLUDE_CHILDREN a group takes the root's options; ELK refuses model-order options on nested graphs)
         ? { 'elk.partitioning.activate': true, 'elk.partitioning.partition': Math.min(...node.descendants().map((d) => d.data('tier'))), 'elk.padding': '[top=66,left=30,bottom=30,right=30]' }
-        : { 'elk.partitioning.partition': node.data('tier') }),
+        : board ? (node.data('caption') === 'initial state' ? { 'elk.layered.layering.layerConstraint': 'FIRST' } : {}) : { 'elk.partitioning.partition': node.data('tier') }),
       // One layout across group boundaries, so edges into and out of a group are routed too.
       elk: { ...graph, 'elk.hierarchyHandling': 'INCLUDE_CHILDREN', 'elk.padding': '[top=58,left=26,bottom=26,right=26]' },
     };
@@ -537,6 +682,10 @@
     if (!cy.nodes().length) $('#empty-text').textContent = state.view === 'infra' ? 'No containers, orchestration or infrastructure-as-code were found in this repository.' : state.view === 'service' ? 'No units with source code to show.' : 'Nothing to draw for this perspective with the current filters.';
     renderFilters();
     renderFlows();
+    renderUseCases();
+    renderRequests();
+    renderDataList();
+    renderDetailSwitch();
     renderCrumbs();
     renderBanner();
     updateMotion();
@@ -599,7 +748,7 @@
       highlight(ele);
     }
   }
-  const liftHere = (id) => lift(id, VIEWS[state.view]);
+  const liftHere = (id) => place(id, VIEWS[state.view]);
 
   // Cytoscape cannot keep labels from colliding, so they stay off unless asked for: hover shows one at a time
   function labelsOn() { return state.labels; }
@@ -649,6 +798,16 @@
     octx.font = '500 11px "Geist Mono", ui-monospace, monospace';
     octx.textBaseline = 'middle';
     octx.textAlign = 'center';
+    if (state.walk.kind === 'usecase') cy.nodes('.step-card').forEach((nd) => {
+      const bb = nd.renderedBoundingBox({ includeLabels: false, includeOverlays: false, includeUnderlays: false });
+      const cur = nd.hasClass('flow-current'), text = String(nd.data('stepIndex') + 1), w = Math.max(18, octx.measureText(text).width + 10);
+      octx.fillStyle = cur ? colors.accent : colors.warn;
+      octx.beginPath();
+      if (octx.roundRect) octx.roundRect(bb.x1 - 8, bb.y1 - 8, w, 18, 5); else octx.rect(bb.x1 - 8, bb.y1 - 8, w, 18);
+      octx.fill();
+      octx.fillStyle = cur ? colors.onAccent : colors.onWarn;
+      octx.fillText(text, bb.x1 - 8 + w / 2, bb.y1 + 1.5);
+    });
     cy.edges('.flow-step').forEach((e) => {
       const nums = e.data('steps') || [];
       if (!nums.length || !e.visible()) return;
@@ -721,11 +880,26 @@
   cy.on('tap', 'node', (ev) => {
     const id = ev.target.id();
     if (state.picking) return runPath(state.picking, id);
+    const d = ev.target.data();
+    if (special()) {
+      if (d.stepIndex != null) return setStep(d.stepIndex);
+      if (d.lane) { const c = comps.get(d.lane); if (c) showDetails(c); return; }
+      if (d.entity) return showEntity(d.entity);
+      if (d.state) return showLifecycle(state.board.id, d.state);
+      return;
+    }
+    if (d.own) return showDetails(comps.get(d.own));
     if (state.impact) { state.impact = null; clearHighlight(); }
     select(id, { center: false });
   });
   cy.on('tap', 'edge', (ev) => {
     const e = ev.target;
+    if (special()) {
+      if (e.data('stepIndex') != null) return setStep(e.data('stepIndex'));
+      if (e.data('entity')) return showEntity(e.data('entity'));
+      if (e.data('transition') != null) return showLifecycle(state.board.id, null, e.data('transition'));
+      return;
+    }
     if (state.walk) {
       const i = state.walk.steps.findIndex((s) => e.data('relIds').includes(s.rel));
       if (i >= 0) return setStep(i);
@@ -743,6 +917,7 @@
   cy.on('dbltap', 'node', (ev) => {
     const c = comps.get(ev.target.id());
     if (!c || state.picking) return;
+    if (c.kind === 'module' && moduleKids(c.id).length) return toggleExpanded(c.id);
     if (UNIT_KINDS.has(c.kind) && state.view !== 'service') { state.focus = c.id; switchView('service', c.id); }
     else if (ev.target.isParent()) cy.animate({ fit: { eles: ev.target, padding: 60 }, duration: 350 });
   });
@@ -754,13 +929,14 @@
     if (!c) return;
     state.selected = id;
     const ele = cy.getElementById(id);
+    showDetails(c);
+    cy.resize(); // the panel takes part of the canvas: center on what is left
     if (ele.length) {
       cy.$(':selected').unselect();
       ele.select();
       if (!state.walk) highlight(ele);
       if (center) { fitted = null; cy.animate({ center: { eles: ele }, zoom: Math.max(cy.zoom(), 0.85), duration: 320 }); }
     }
-    showDetails(c);
     ensureVisible(ele);
     writeHash();
   }
@@ -784,7 +960,7 @@
     if (!ctx) return e.snippet ? `<code class="ev-snippet">${esc(e.snippet)}</code>` : '';
     return `<pre class="ev-code">${ctx.lines.map((l, i) => {
       const n = ctx.start + i;
-      return `<span class="cl${n === e.line ? ' hit' : ''}"><span class="ln">${n}</span>${esc(l) || ' '}</span>`;
+      return `<span class="cl${n >= e.line && n <= (e.endLine || e.line) ? ' hit' : ''}"><span class="ln">${n}</span>${esc(l) || ' '}</span>`;
     }).join('')}</pre>`;
   }
   function evLocHtml(e) {
@@ -819,6 +995,7 @@
   function openPanel(html, render, riskKey) {
     panel = render || null;
     state.riskPanel = riskKey || null;
+    state.guideOpen = false;
     $('#details-body').innerHTML = html;
     $('#details').hidden = false;
     $('#details').scrollTop = 0;
@@ -838,13 +1015,16 @@
     const order = { 'runtime-call': 0, 'async-message': 1, config: 2, deployment: 3, 'code-dependency': 4 };
     inbound.sort((a, b) => order[a.r.kind] - order[b.r.kind]);
     outbound.sort((a, b) => order[a.r.kind] - order[b.r.kind]);
-    const props = Object.entries(c.properties || {}).filter(([k, v]) => v !== undefined && v !== null && v !== '' && !['classification', 'keyFiles', 'destination', 'entryPoint', 'exitPoint', 'entitiesSource'].includes(k));
+    const props = Object.entries(c.properties || {}).filter(([k, v]) => v !== undefined && v !== null && v !== '' && !['classification', 'keyFiles', 'destination', 'entryPoint', 'exitPoint', 'entitiesSource', 'members', 'fullStack'].includes(k));
     const kids = (children.get(c.id) || []).map((k) => comps.get(k)).filter(Boolean);
     const deps = c.dependencies || [];
     const unit = comps.get(T.lift(c.id));
     const ifaces = unit && UNIT_KINDS.has(unit.kind) ? T.interfacesOf(unit.id) : c.interfaces || [];
     const hasRuntime = [...inbound, ...outbound].some(({ r }) => RUNTIME.has(r.kind));
     const myRisks = risksOf(c.id);
+    const envOf = c.env ? c : runs.has(c.id) ? comps.get(runs.get(c.id)) : null;
+    const members = new Set((c.properties && c.properties.members) || []);
+    const myUseCases = (M.useCases || []).filter((u) => u.steps.some((s) => mine.has(s.component) || s.evidence.some((e) => members.has(e.file))));
     const html = `
       ${backToWalk()}
       <div class="d-head">
@@ -860,29 +1040,128 @@
         ${hasRuntime ? `<button class="act" data-path-from="${esc(c.id)}" title="Pick a destination: the runtime path from here to it">${ui('trace')}Find path</button>
         <button class="act" data-impact="${esc(c.id)}" title="What depends on this at runtime (2 hops)">${ui('impact')}Impact</button>` : ''}
         <button class="act" data-isolate="${esc(c.id)}" aria-pressed="${state.isolate === c.id}" title="Draw only this and what it is directly related to (I)">${ui('isolate')}${state.isolate === c.id ? 'Show all' : 'Isolate'}</button>
+        ${c.kind === 'module' && moduleKids(c.id).length && state.view === 'service' ? `<button class="act" data-expand="${esc(c.id)}">${ui('graph')}${state.expanded.has(c.id) ? 'Collapse' : `Open ${moduleKids(c.id).length} modules`}</button>` : ''}
         ${UNIT_KINDS.has(c.kind) && state.view !== 'service' ? `<button class="act" data-drill="${esc(c.id)}" title="Modules and imports inside this unit">${ui('graph')}Service Map</button>` : ''}
       </div>
       ${myRisks.length ? `<div class="d-section"><h4>Risks · ${myRisks.filter((r) => !r.accepted).length} open${myRisks.some((r) => r.accepted) ? ` · ${myRisks.filter((r) => r.accepted).length} accepted` : ''}</h4>${myRisks.slice(0, 12).map(riskRow).join('')}${myRisks.length > 12 ? `<button class="link-btn" data-risks>All ${myRisks.length} risks</button>` : ''}</div>` : ''}
       ${c.responsibilities || c.description ? `<div class="d-section"><h4>Responsibilities</h4><p>${esc(c.responsibilities || c.description)}</p></div>` : ''}
+      ${c.cautions && c.cautions.length ? `<div class="d-section"><h4>Careful when changing</h4>${claimList(c.cautions, (x) => rich(x.text), 'careful')}</div>` : ''}
+      ${c.rules && c.rules.length ? `<div class="d-section"><h4>Rules that hold here · ${c.rules.length}</h4>${claimList(c.rules, (x) => rich(x.text))}</div>` : ''}
+      ${myUseCases.length ? `<div class="d-section"><h4>Use cases through here · ${myUseCases.length}</h4>${myUseCases.map(useCaseRow).join('')}</div>` : ''}
+      ${c.properties && c.properties.keyFiles && c.properties.keyFiles.length ? `<div class="d-section"><h4>Key files</h4>${c.properties.keyFiles.map((f) => keyFileRow(c, f)).join('')}</div>` : ''}
+      ${members.size ? `<div class="d-section"><h4>Files · ${members.size}</h4>${[...members].slice(0, 12).map((f) => keyFileRow(c, { file: f })).join('')}${members.size > 12 ? `<details class="more"><summary>${members.size - 12} more</summary>${[...members].slice(12).map((f) => keyFileRow(c, { file: f })).join('')}</details>` : ''}</div>` : ''}
       ${c.rationale ? `<div class="d-section"><h4>Why ${esc(c.confidence)}</h4><p class="rationale">${esc(c.rationale)}</p></div>` : ''}
       ${c.properties && c.properties.classification ? `<div class="d-section"><h4>Classification</h4><p class="d-note">${esc(c.properties.classification)}</p></div>` : ''}
       ${c.tech && c.tech.length ? `<div class="d-section"><h4>Technology</h4><div class="chips">${c.tech.map((t) => `<span class="chip">${esc(t)}</span>`).join('')}</div></div>` : ''}
-      ${ifaces.length ? `<div class="d-section"><h4>Endpoints · ${ifaces.length}</h4><p class="d-note small">Select one to see who calls it and what it triggers.</p>${ifaces.slice(0, 80).map((i, n) => `<div class="iface" data-endpoint="${n}" data-unit="${esc(unit.id)}" title="${esc(i.evidence && i.evidence.length ? evLoc(i.evidence[i.evidence.length - 1]) : '')}"><span class="method">${esc(i.method || i.type)}</span><span class="path">${esc(i.path)}</span>${ui('next', 14)}</div>`).join('')}${ifaces.length > 80 ? `<p class="d-note">+ ${ifaces.length - 80} more</p>` : ''}</div>` : ''}
-      ${c.entities && c.entities.length ? `<div class="d-section"><h4>Data entities · ${c.entities.length}</h4>${c.properties && c.properties.entitiesSource ? `<p class="d-note">${esc(c.properties.entitiesSource)}</p>` : ''}${c.entities.slice(0, 60).map((e) => `<div class="iface plain" data-copy="${esc(e.evidence && e.evidence[0] ? evLoc(e.evidence[0]) : '')}" title="${esc(e.evidence && e.evidence[0] ? evLoc(e.evidence[0]) : '')}"><span class="method">${esc(e.style || 'entity')}</span><span class="path">${esc(e.name)}${e.tech ? ' · ' + esc(e.tech) : ''}</span></div>`).join('')}${c.entities.length > 60 ? `<p class="d-note">+ ${c.entities.length - 60} more</p>` : ''}</div>` : ''}
+      ${ifaces.length ? `<div class="d-section"><h4>Endpoints · ${ifaces.length}</h4><p class="d-note small">Select one to see it as a sequence: who calls it and what it goes through.</p>${ifaces.slice(0, 80).map((i, n) => `<div class="iface" data-endpoint="${n}" data-unit="${esc(unit.id)}" title="${esc(i.evidence && i.evidence.length ? evLoc(i.evidence[i.evidence.length - 1]) : '')}"><span class="method">${esc(i.method || i.type)}</span><span class="path">${esc(i.path)}</span>${ui('next', 14)}</div>`).join('')}${ifaces.length > 80 ? `<p class="d-note">+ ${ifaces.length - 80} more</p>` : ''}</div>` : ''}
+      ${c.entities && c.entities.length ? `<div class="d-section"><h4>Data entities · ${c.entities.length}</h4>${c.properties && c.properties.entitiesSource ? `<p class="d-note">${esc(c.properties.entitiesSource)}</p>` : ''}${c.entities.slice(0, 60).map((e) => `<div class="iface plain" data-copy="${esc(e.evidence && e.evidence[0] ? evLoc(e.evidence[0]) : '')}" title="${esc(e.evidence && e.evidence[0] ? evLoc(e.evidence[0]) : '')}"><span class="method">${esc(e.style || 'entity')}</span><span class="path">${esc(e.name)}${e.references && e.references.length ? ' → ' + esc([...new Set(e.references.map((r) => r.to))].join(', ')) : e.tech ? ' · ' + esc(e.tech) : ''}</span></div>`).join('')}${c.entities.length > 60 ? `<p class="d-note">+ ${c.entities.length - 60} more</p>` : ''}</div>` : ''}
+      ${envOf && envOf.env ? `<div class="d-section"><h4>Environment variables · ${envOf.env.length}</h4>${envOf === c ? '' : `<p class="d-note small">Read by ${esc(envOf.name)}, which runs here.</p>`}${envOf.env.map(envRow).join('')}</div>` : ''}
       ${kids.length ? `<div class="d-section"><h4>Contains · ${kids.length}</h4>${kids.slice(0, 40).map((k) => `<div class="rel-row" data-goto="${esc(k.id)}"><span>${icon(k.kind, 22)}</span><span class="rname">${esc(k.name)}<br><span class="rk">${esc(kindLabel(k.kind))}${k.layer ? ' · ' + esc(k.layer) : ''}</span></span></div>`).join('')}</div>` : ''}
       ${outbound.length ? `<div class="d-section"><h4>Depends on · ${outbound.length}</h4>${relRows(outbound, 'out')}</div>` : ''}
       ${inbound.length ? `<div class="d-section"><h4>Used by · ${inbound.length}</h4>${relRows(inbound, 'in')}</div>` : ''}
       <div class="d-section"><h4>Evidence</h4>${evidenceList(c.evidence, c.evidenceMore, { context: 2 })}</div>
-      ${c.properties && c.properties.keyFiles ? `<div class="d-section"><h4>Key files</h4>${c.properties.keyFiles.map((f) => keyFileRow(c, f)).join('')}</div>` : ''}
       ${deps.length ? `<div class="d-section"><h4>Notable libraries · ${deps.length}</h4>${deps.slice(0, 12).map(depRow).join('')}${deps.length > 12 ? `<details class="more"><summary>${deps.length - 12} more</summary>${deps.slice(12).map(depRow).join('')}</details>` : ''}</div>` : ''}
       ${props.length ? `<div class="d-section"><h4>Properties</h4><dl class="kv">${props.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? JSON.stringify(v) : v)}</dd>`).join('')}</dl></div>` : ''}
     `;
     openPanel(html, () => showDetails(c));
   }
   function keyFileRow(c, f) {
-    const e = { root: c.root, file: f, line: 1 };
+    const e = { root: c.root, file: f.file, line: 1 };
     const href = editorHref(e);
-    return href ? `<a class="ev-loc block" href="${esc(href)}">${esc(f)}${ui('external', 12)}</a>` : `<div class="ev-loc" data-copy="${esc(f)}">${esc(f)}</div>`;
+    const link = href ? `<a class="ev-loc block" href="${esc(href)}">${esc(f.file)}${ui('external', 12)}</a>` : `<div class="ev-loc" data-copy="${esc(f.file)}">${esc(f.file)}</div>`;
+    const why = [f.importedBy ? `used by ${f.importedBy}` : '', f.entry ? 'entry' : ''].filter(Boolean).join(' · ');
+    return `<div class="key-file">${link}${why ? `<span class="rk">${why}</span>` : ''}</div>`;
+  }
+  /** Analyst prose: escaped, with `code` spans. */
+  function rich(s) { return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>'); }
+  /** Claims (rules, cautions, guide entries): the sentence first, then where it is written, with the code one click away. */
+  function claimList(items, text, cls) {
+    return `<ul class="claims ${cls || ''}">${items.map((x) => {
+      const e = x.evidence[0];
+      const code = e && codeBlock(e);
+      const locs = x.evidence.slice(0, 3).map(evLocHtml).join(' ');
+      return `<li>${text(x)}${code ? `<details><summary>${locs}<span class="toggle"></span></summary>${code}</details>` : `<div>${locs}</div>`}</li>`;
+    }).join('')}</ul>`;
+  }
+  function useCaseRow(u) {
+    return `<div class="org-row" data-usecase="${esc(u.id)}" tabindex="0"><b>${esc(u.name)}</b>${u.trigger ? `<br>${esc(u.trigger)}` : ''}<br><span class="rk">${u.steps.length} steps</span></div>`;
+  }
+  function envRow(v) {
+    return `<div class="env-row"><span class="name">${esc(v.name)}</span>${v.purpose ? `<br>${rich(v.purpose)}` : ''}${v.ifMissing ? `<br><b>If missing:</b> ${rich(v.ifMissing)}` : ''}<br>${v.reads.slice(0, 3).map(evLocHtml).join(' ')}${v.setIn && v.setIn.length ? `<br><span class="d-note small">Set in ${esc(v.setIn.join(', '))}</span>` : ''}</div>`;
+  }
+
+  // ------------------------------------------------------------------ guide: how to read this repository
+  function showGuide() {
+    if (!state.walk) { cy.$(':selected').unselect(); clearHighlight(); state.selected = null; }
+    const g = M.guide || {};
+    const units = M.components.filter((c) => UNIT_KINDS.has(c.kind));
+    const areas = M.components.filter((c) => c.kind === 'area');
+    const row = (c, meta) => `<div class="org-row" data-goto="${esc(c.id)}" tabindex="0"><b>${esc(c.name)}</b> <span class="rk">${esc(meta)}</span>${c.responsibilities ? `<br>${rich(c.responsibilities)}` : ''}</div>`;
+    const section = (title, body) => (body ? `<div class="d-section"><h4>${title}</h4>${body}</div>` : '');
+    const html = `
+      ${backToWalk()}
+      <div class="d-head"><div>
+        <div class="d-kind">Guide</div>
+        <h2 class="d-name">${esc(M.project.name)}</h2>
+      </div></div>
+      ${g.overview || M.project.description ? `<p class="walk-desc">${rich(g.overview || M.project.description)}</p>` : ''}
+      ${M.generator && M.generator.analyst ? '' : '<p class="caveat">Structure only. The semantic pass has not run, so nothing here explains the code yet: ask your agent to generate the Archimaps with the analyst.</p>'}
+      ${section('Concepts', g.concepts && claimList(g.concepts, (x) => `<b>${esc(x.name)}</b>${x.definition ? `: ${rich(x.definition)}` : ''}`))}
+      ${section('Business areas', areas.map((a) => row(a, `${a.properties.files} files`)).join(''))}
+      ${units.map((u) => { const mods = moduleKids(u.id).map((id) => comps.get(id)).sort((a, b) => b.properties.files - a.properties.files); return section(`How ${esc(u.name)} is organised`, row(u, kindLabel(u.kind).toLowerCase()) + mods.map((m) => row(m, `${m.properties.files} files`)).join('')); }).join('')}
+      ${section('Follow the code', (M.useCases || []).map(useCaseRow).join(''))}
+      ${section('Where to change what', g.changes && claimList(g.changes, (x) => `<b>${esc(x.task)}</b>${x.where ? `: ${rich(x.where)}` : ''}`))}
+      ${section('Decisions', g.decisions && claimList(g.decisions, (x) => `<b>${esc(x.title)}</b>${x.detail ? `: ${rich(x.detail)}` : ''}`))}
+      ${section('Read first', g.readFirst && claimList(g.readFirst, (x) => `<b>${esc(x.title)}</b>${x.why ? `: ${rich(x.why)}` : ''}`))}
+    `;
+    openPanel(html, showGuide);
+    state.guideOpen = true;
+    writeHash();
+    requestAnimationFrame(() => cy.resize());
+  }
+  $('#btn-guide').addEventListener('click', () => (state.guideOpen ? closeDetails() : showGuide()));
+
+  // ------------------------------------------------------------------ data model: entities and lifecycles
+  function focusBoard(eles) {
+    clearHighlight();
+    if (!eles.length) return;
+    const keep = eles.union(eles.nodes().closedNeighborhood()).union(eles.edges().connectedNodes());
+    cy.elements().not(keep).addClass('faded');
+    keep.edges().addClass('hl');
+    eles.nodes().select();
+  }
+  function showEntity(key) {
+    const e = ENTITIES.get(key);
+    if (!e) return;
+    cy.$(':selected').unselect();
+    focusBoard(cy.getElementById(`entity:${key}`));
+    const usedBy = [...ENTITIES].filter(([k, x]) => k.startsWith(e.unit.id + '|') && (x.references || []).some((r) => r.to === e.name));
+    const refs = (list, label) => list.map(([k, name, field]) => `<div class="org-row" data-entity="${esc(k)}"><b>${esc(name)}</b> <span class="rk">${esc(field || label)}</span></div>`).join('');
+    openPanel(`
+      <div class="d-head"><div class="d-icon">${I.iconSvg('entity', colors.icon, 58)}</div><div>
+        <div class="d-kind">${esc(e.style || 'entity')}${e.tech ? ' · ' + esc(e.tech) : ''}</div>
+        <h2 class="d-name">${esc(e.name)}</h2>
+        <div class="d-id">declared in ${esc(e.unit.name)}</div></div></div>
+      ${(e.references || []).length ? `<div class="d-section"><h4>References · ${e.references.length}</h4>${refs(e.references.map((r) => [`${e.unit.id}|${r.to}`, r.to, r.field]), 'foreign key')}</div>` : ''}
+      ${usedBy.length ? `<div class="d-section"><h4>Referenced by · ${usedBy.length}</h4>${refs(usedBy.map(([k, x]) => [k, x.name, x.references.filter((r) => r.to === e.name).map((r) => r.field).filter(Boolean).join(', ')]), 'foreign key')}</div>` : ''}
+      <div class="d-section"><h4>Evidence</h4>${evidenceList([...(e.evidence || []), ...(e.references || []).flatMap((r) => r.evidence)], 0, { context: 1 })}</div>`, () => showEntity(key));
+    requestAnimationFrame(() => cy.resize());
+  }
+  function showLifecycle(id, only, transition) {
+    const l = lifecycleById.get(id);
+    if (!l) return;
+    cy.$(':selected').unselect();
+    if (only) focusBoard(cy.getElementById(`state:${only}`));
+    else if (transition != null) focusBoard(cy.getElementById(`tr:${transition}`));
+    else clearHighlight();
+    const list = l.transitions.filter((t, i) => (only ? t.from === only || t.to === only : transition == null || i === transition));
+    openPanel(`
+      <div class="d-head"><div class="d-icon">${I.iconSvg('state', colors.icon, 58)}</div><div>
+        <div class="d-kind">Lifecycle${l.entity ? ' · ' + esc(l.entity) : ''}</div>
+        <h2 class="d-name">${esc(only || l.name)}</h2></div></div>
+      ${l.description && !only ? `<p class="walk-desc">${esc(l.description)}</p>` : ''}
+      <div class="d-section"><h4>Transitions · ${list.length}</h4>${claimList(list, (t) => `<b>${esc(t.from)} → ${esc(t.to)}</b>${t.trigger ? `: ${esc(t.trigger)}` : ''}`)}</div>`, () => showLifecycle(id, only, transition));
+    requestAnimationFrame(() => cy.resize());
   }
   function depRow(dp) {
     return `<div class="dep-row" title="${esc(dp.evidence ? evLoc(dp.evidence) : '')}"><span>${esc(dp.name)} <span class="dep-cat">${esc(dp.version || '')}</span></span><span class="dep-cat">${esc(dp.tech)} · ${esc(dp.category)}${dp.dev ? ' · dev' : ''}</span></div>`;
@@ -891,7 +1170,7 @@
   function relationSection(r, { title = true } = {}) {
     return `
       ${title ? `<h4>${esc(nameOf(r.from))} → ${esc(nameOf(r.to))}</h4>` : ''}
-      <p class="chips">${confBadge(r.confidence)} <span class="chip">${esc(REL_LABEL[r.kind] || r.kind)}</span>${r.protocol ? `<span class="chip">${esc(r.protocol)}</span>` : ''}${(r.labels || []).map((l) => `<span class="chip mono">${esc(l)}</span>`).join('')}</p>
+      <p class="chips">${confBadge(r.confidence)} <span class="chip">${esc(REL_LABEL[r.kind] || r.kind)}</span>${r.protocol ? `<span class="chip">${esc(r.protocol)}</span>` : ''}${r.count ? `<span class="chip">${r.count} import${r.count === 1 ? '' : 's'}</span>` : ''}${(r.count ? [] : r.labels || []).map((l) => `<span class="chip mono">${esc(l)}</span>`).join('')}</p>
       ${r.dataDescription ? `<p class="data-desc">${esc(r.dataDescription)}</p>` : ''}
       ${r.rationale ? `<p class="rationale">${esc(r.rationale)}</p>` : ''}
       <div class="ev-wrap">${evidenceList(r.evidence, r.evidenceMore)}</div>`;
@@ -913,6 +1192,7 @@
 
   function closeDetails() {
     state.selected = null;
+    state.guideOpen = false;
     state.riskPanel = null;
     $('#details').hidden = true;
     panel = null;
@@ -932,12 +1212,16 @@
     if ((el = on('[data-risks]'))) return showRisks();
     if ((el = on('[data-sev]'))) return toggleSeverity(el.dataset.sev);
     if ((el = on('[data-walk-risk]'))) return walkRisk(el.dataset.walkRisk);
+    if ((el = on('[data-usecase]'))) return startUseCase(el.dataset.usecase);
+    if ((el = on('[data-entity]'))) return showEntity(el.dataset.entity);
+    if ((el = on('[data-expand]'))) return toggleExpanded(el.dataset.expand);
     if ((el = on('[data-goto]'))) return goTo(el.dataset.goto);
     if ((el = on('[data-drill]'))) { state.focus = el.dataset.drill; return switchView('service', el.dataset.drill); }
     if ((el = on('[data-path-from]'))) return startPicking(el.dataset.pathFrom);
     if ((el = on('[data-impact]'))) return showImpact(el.dataset.impact);
     if ((el = on('[data-isolate]'))) return toggleIsolate(el.dataset.isolate);
-    if ((el = on('[data-endpoint]'))) return showEndpoint(el.dataset.unit, Number(el.dataset.endpoint));
+    if ((el = on('[data-endpoint]'))) return walkEndpoint(el.dataset.unit, Number(el.dataset.endpoint));
+    if ((el = on('[data-endpoint-info]'))) return showEndpoint(el.dataset.unit, Number(el.dataset.endpointInfo));
     if ((el = on('[data-walk-endpoint]'))) return walkEndpoint(el.dataset.unit, Number(el.dataset.walkEndpoint));
     if ((el = on('[data-back-walk]'))) return showWalk();
     if ((el = on('[data-walk-nav]'))) return setStep(state.walk.step + Number(el.dataset.walkNav));
@@ -959,7 +1243,9 @@
     for (const v of order) {
       if (VIEWS[v].kinds.includes(c.kind) || (v === 'service' && c.kind === 'module')) {
         state.hiddenKindsByView[v].delete(c.kind);
-        if (v === 'service') state.focus = c.kind === 'module' ? c.parent : UNIT_KINDS.has(c.kind) ? c.id : null;
+        if (c.kind === 'module') { state.areas = false; for (const a of ancestors(c.id)) if (comps.get(a).kind === 'module') state.expanded.add(a); }
+        if (c.kind === 'area') state.areas = true;
+        if (v === 'service') state.focus = c.kind === 'module' || c.kind === 'area' ? unitOf(c.id) : UNIT_KINDS.has(c.kind) ? c.id : null;
         switchView(v, id);
         return;
       }
@@ -972,41 +1258,53 @@
     state.impact = null;
     state.picking = null;
     state.selected = null;
-    state.walk = { step: 0, seq: state.walk ? state.walk.seq : false, ...walk };
-    const needView = state.view === 'dataflow' || (state.view === 'system' && walk.kind !== 'flow') ? state.view : walk.kind === 'flow' ? 'dataflow' : 'system';
+    const read = ['flow', 'usecase', 'endpoint'].includes(walk.kind);
+    state.walk = { step: 0, seq: read ? state.seqPref : Boolean(state.walk && state.walk.kind === walk.kind && state.walk.seq), ...walk };
+    if (!hasMap(state.walk)) state.walk.seq = true;
+    state.board = null;
+    const needView = state.view === 'dataflow' || (state.view === 'system' && !read) ? state.view : read ? 'dataflow' : 'system';
     if (needView !== state.view) { state.view = needView; state.focus = null; }
     cy.$(':selected').unselect();
     showWalk();
     writeHash();
     return render().then(() => {
+      if (!state.walk) return;
+      showWalk(); // again: whether a step is drawn is known only now
       const eles = walkElements();
       if (eles.length && !state.walk.seq) fitView(eles);
       markStep(false);
     });
+  }
+  function startUseCase(id) {
+    const u = (M.useCases || []).find((x) => x.id === id);
+    if (u) return startWalk({ kind: 'usecase', id: u.id, title: u.name, confidence: u.confidence, description: [u.trigger, u.description].filter(Boolean).join('. ').replace(/\.\. /g, '. '), origin: u.origin, steps: u.steps });
   }
   function startFlow(f) {
     return startWalk({ kind: 'flow', id: f.id, title: f.name, confidence: f.confidence, description: f.description, origin: f.origin, steps: f.steps.map((rel) => ({ rel })) });
   }
   function walkElements() {
     if (!state.walk) return cy.collection();
+    if (state.walk.kind === 'usecase') return cy.elements();
     const ids = new Set(state.walk.steps.map((s) => s.rel));
     const edges = cy.edges().filter((e) => e.data('relIds').some((r) => ids.has(r)));
     return edges.union(edges.connectedNodes());
   }
   function closeWalk() {
+    const refit = state.walk && state.walk.kind === 'usecase';
     state.walk = null;
     $('#details').hidden = true;
     panel = null;
     writeHash();
-    render({ keepViewport: true });
+    render({ keepViewport: !refit });
   }
   function edgesOfStep(i) {
     const s = state.walk && state.walk.steps[i];
+    if (s && state.walk.kind === 'usecase') return cy.getElementById(`step:${i}`).union(cy.getElementById(`next:${i}`));
     return s ? cy.edges().filter((e) => e.data('relIds').includes(s.rel)) : cy.collection();
   }
   /** Highlight the current step on the map and in the sequence diagram. */
   function markStep(pan) {
-    cy.edges().removeClass('flow-current');
+    cy.elements().removeClass('flow-current');
     if (!state.walk) return;
     const e = edgesOfStep(state.walk.step);
     e.addClass('flow-current');
@@ -1031,9 +1329,13 @@
     const cur = document.querySelector('.steps .step.current');
     if (cur) cur.scrollIntoView({ block: 'nearest' });
   }
+  /** A request that only passes through modules has nothing to light up on the map: it is a sequence only. */
+  function hasMap(w) { return w.kind !== 'endpoint' || w.steps.some((s) => s.rel); }
   function toggleSeq() {
-    if (!state.walk) return;
+    if (!state.walk || !hasMap(state.walk)) return;
     state.walk.seq = !state.walk.seq;
+    if (['flow', 'usecase', 'endpoint'].includes(state.walk.kind)) state.seqPref = state.walk.seq;
+    renderDetailSwitch();
     showWalk();
     renderSeq();
     renderLegend();
@@ -1044,16 +1346,38 @@
 
   function stepHtml(s, i) {
     const w = state.walk;
-    const r = relById.get(s.rel);
     const current = i === w.step;
+    if (w.kind === 'usecase') {
+      const c = comps.get(s.component);
+      return `<li class="step${current ? ' current' : ''}" data-step="${i}">
+        <span class="step-n">${i + 1}</span>
+        <div class="step-body">
+          <div class="step-title"><span>${esc(s.title)}</span></div>
+          <div class="step-meta">${c ? `<button class="link-btn small" data-goto="${esc(c.id)}">${esc(c.name)}</button>${current ? '' : ' · '}` : ''}${current ? '' : `<span class="mono">${esc(evLoc(s.evidence[0]))}</span>`}</div>
+          ${s.detail ? `<p class="step-note">${rich(s.detail)}</p>` : ''}
+          ${current ? `<div class="ev-wrap">${evidenceList(s.evidence, 0, { context: 3 })}</div>` : ''}
+        </div></li>`;
+    }
+    if (s.title) {
+      const a = who(s.from), b = who(s.to);
+      return `<li class="step${current ? ' current' : ''}" data-step="${i}">
+        <span class="step-n">${i + 1}</span>
+        <div class="step-body">
+          <div class="step-title">${icon(a.kind, 18, 'si')}<span>${esc(a.name)}</span><span class="arrow">${arrowSwatch('runtime-call', { w: 26, conf: s.conf, color: colors.text2 })}</span>${icon(b.kind, 18, 'si')}<span>${esc(b.name)}</span></div>
+          <div class="step-meta"><span class="mono">${esc(s.title)}</span></div>
+          ${s.note && current ? `<p class="step-note">${esc(s.note)}</p>` : ''}
+          ${current ? `<div class="ev-wrap">${evidenceList(s.evidence, 0, { context: 3 })}</div>` : ''}
+        </div></li>`;
+    }
+    const r = relById.get(s.rel);
     if (!r) return `<li class="step missing${current ? ' current' : ''}" data-step="${i}"><span class="step-n">${i + 1}</span><div class="step-body"><div class="step-title">Missing relation</div><p class="d-note">${esc(s.rel)} is not in the model (validation rejected it, or the code changed).</p></div></li>`;
-    const f = comps.get(liftRuntime(r.from)), t = comps.get(liftRuntime(r.to));
+    const f = comps.get(s.from || liftRuntime(r.from)), t = comps.get(s.to || liftRuntime(r.to));
     const drawn = edgesOfStep(i).length > 0;
     const label = (r.labels || []).filter((l) => !/^(publishes|consumes)$/.test(l))[0];
     return `<li class="step${current ? ' current' : ''}" data-step="${i}">
       <span class="step-n">${i + 1}</span>
       <div class="step-body">
-        <div class="step-title">${icon(f && f.kind, 18, 'si')}<span>${esc(f ? f.name : r.from)}</span><span class="arrow">${arrowSwatch(r.kind, { w: 26, conf: r.confidence })}</span>${icon(t && t.kind, 18, 'si')}<span>${esc(t ? t.name : r.to)}</span></div>
+        <div class="step-title">${icon(f && f.kind, 18, 'si')}<span>${esc(f ? f.name : r.from)}</span><span class="arrow">${arrowSwatch(r.kind, { w: 26, conf: s.conf || r.confidence })}</span>${icon(t && t.kind, 18, 'si')}<span>${esc(t ? t.name : r.to)}</span></div>
         <div class="step-meta">${esc(REL_LABEL[r.kind])}${r.protocol ? ' · ' + esc(r.protocol) : ''}${label ? ` · <span class="mono">${esc(label)}</span>` : ''}${r.confidence !== 'confirmed' ? ' · ' + confBadge(r.confidence) : ''}</div>
         ${s.note ? `<p class="step-note">${esc(s.note)}</p>` : ''}
         ${r.dataDescription ? `<p class="data-desc">${esc(r.dataDescription)}</p>` : ''}
@@ -1064,12 +1388,12 @@
   function showWalk() {
     const w = state.walk;
     if (!w) return;
-    const kindTitle = { flow: 'Flow', path: 'Runtime path', endpoint: 'Endpoint request', risk: 'Risk' }[w.kind];
+    const kindTitle = { usecase: 'Use case', flow: 'Flow', path: 'Runtime path', endpoint: 'Request', risk: 'Risk' }[w.kind];
     const alts = w.alternatives && w.alternatives.length > 1
       ? `<div class="alt-tabs">${w.alternatives.map((a, i) => `<button data-alt="${i}" aria-pressed="${i === w.alt}">Path ${i + 1} · ${a.relations.length} hop${a.relations.length > 1 ? 's' : ''}</button>`).join('')}</div>` : '';
     const html = `
       <div class="d-head"><div>
-        <div class="d-kind">${esc(kindTitle)}${w.origin === 'analyst' ? ' · named by the analyst' : ''}</div>
+        <div class="d-kind">${esc(kindTitle)}${w.origin === 'analyst' ? ' · written by the analyst' : ''}</div>
         <h2 class="d-name">${esc(w.title)}</h2>
         ${w.confidence ? confBadge(w.confidence) : ''}
       </div></div>
@@ -1077,10 +1401,7 @@
       ${(w.caveats || []).map((c) => `<p class="caveat">${esc(c)}</p>`).join('')}
       ${alts}
       <div class="walk-bar">
-        <div class="seg" role="group" aria-label="Show as">
-          <button data-seq aria-pressed="${!w.seq}" title="Steps on the map">${ui('graph', 15)}Map</button>
-          <button data-seq aria-pressed="${w.seq}" title="Steps as a sequence diagram (S)">${ui('sequence', 15)}Sequence</button>
-        </div>
+        <span class="d-note small">${w.kind === 'usecase' ? 'In the order the code runs' : w.kind === 'endpoint' ? 'Who takes part' : 'Step by step'}</span>
         <div class="walk-nav">
           <button class="icon-btn" data-walk-nav="-1" title="Previous step (←)" ${w.step <= 0 ? 'disabled' : ''}>${ui('prev')}</button>
           <span class="mono">${w.step + 1} / ${w.steps.length}</span>
@@ -1095,6 +1416,26 @@
   }
 
   // ------------------------------------------------------------------ sequence diagram
+  // Who is outside the model but starts a sequence.
+  const OUTSIDE = { '@browser': { name: 'Browser', kind: 'actor' }, '@client': { name: 'Client', kind: 'actor' }, '@start': { name: 'User', kind: 'actor' } };
+  function who(id) { return OUTSIDE[id] || comps.get(id) || { name: id === '?' ? 'Other files' : id, kind: 'unknown' }; }
+  /** The arrows of a sequence diagram: { from, to, label, desc, kind, async, conf, tip }, one per step; null for a relation that is gone. */
+  function messagesOf(w) {
+    if (w.kind === 'usecase') {
+      const laneOf = lanesOf(w);
+      return w.steps.map((s, i) => ({ from: i ? laneOf(w.steps[i - 1]) : '@start', to: laneOf(s), label: s.title, desc: `${s.evidence[0].file.split('/').pop()}:${s.evidence[0].line}`, kind: 'step', conf: 'confirmed', tip: s.detail || s.title }));
+    }
+    return w.steps.map((s) => {
+      if (s.title) return { from: s.from, to: s.to, label: s.title, desc: s.desc, kind: 'step', conf: s.conf, tip: s.note || s.title };
+      const r = relById.get(s.rel);
+      if (!r) return null;
+      return {
+        from: s.from || liftRuntime(r.from), to: s.to || liftRuntime(r.to), kind: r.kind, async: r.kind === 'async-message' || r.mode === 'async', conf: s.conf || r.confidence,
+        label: `${(r.labels || []).filter((l) => !/^(publishes|consumes)$/.test(l))[0] || r.protocol || REL_LABEL[r.kind]}`, desc: r.dataDescription,
+        tip: `${nameOf(r.from)} → ${nameOf(r.to)} · ${REL_LABEL[r.kind]}${r.protocol ? ' · ' + r.protocol : ''}${r.dataDescription ? '\n' + r.dataDescription : ''}`,
+      };
+    });
+  }
   function renderSeq() {
     const box = $('#seq');
     const w = state.walk;
@@ -1105,13 +1446,19 @@
     if (!on) { box.innerHTML = ''; return; }
     const parts = [];
     const idx = new Map();
-    const steps = w.steps.map((s) => relById.get(s.rel));
-    const part = (id) => { const l = liftRuntime(id); if (!idx.has(l)) { idx.set(l, parts.length); parts.push(l); } return idx.get(l); };
+    const steps = messagesOf(w);
+    const part = (l) => { if (!idx.has(l)) { idx.set(l, parts.length); parts.push(l); } return idx.get(l); };
     steps.forEach((r) => { if (r) { part(r.from); part(r.to); } });
     // columns shrink to fit the canvas when they can, down to a readable minimum (then it scrolls)
-    const COL = Math.max(140, Math.min(184, Math.floor((box.clientWidth - 96) / Math.max(1, parts.length)))), HEAD = 58, ROW = 62, TOP = HEAD + 40, PADX = 24;
-    const nameMax = Math.floor((COL - 64) / 7.6);
-    const W = PADX * 2 + parts.length * COL, H = TOP + steps.length * ROW + 30;
+    if (w.kind === 'endpoint') { // stores and outside systems last, so calls between modules stay side by side
+      const far = (id) => (['module', 'actor'].includes(who(id).kind) || UNIT_KINDS.has(who(id).kind) || who(id).kind === 'gateway' ? 0 : 1);
+      parts.sort((a, b) => far(a) - far(b)).forEach((id, i) => idx.set(id, i));
+    }
+    const COL = Math.max(116, Math.min(184, Math.floor((box.clientWidth - 96) / Math.max(1, parts.length)))), HEAD = 58, ROW = 62, TOP = HEAD + 40, PADX = 24;
+    const icons = COL >= 140, tx = icons ? 44 : 12;
+    const nameMax = Math.floor((COL - 20 - tx) / 7.6);
+    const caption = (id, c) => (c.kind === 'module' && DEPLOYABLE.length > 1 && comps.get(unitOf(id)) ? comps.get(unitOf(id)).name : kindLabel(c.kind)).toUpperCase();
+    const W = PADX * 2 + parts.length * COL + (steps.some((m) => m && m.from === m.to && idx.get(m.from) === parts.length - 1) ? 110 : 0), H = TOP + steps.length * ROW + 30;
     const cx = (i) => PADX + i * COL + COL / 2;
     const RC = REL_COLOR();
     const out = [];
@@ -1119,12 +1466,12 @@
     out.push('<defs>' + Object.entries(RC).map(([k, col]) => `<marker id="sq-sync-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="${col}"/></marker><marker id="sq-async-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="${col}" stroke-width="1.6"/></marker>`).join('') + `<marker id="sq-cur-sync" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="${colors.accent}"/></marker><marker id="sq-cur-async" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="13" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="${colors.accent}" stroke-width="1.6"/></marker></defs>`);
     // lifelines and heads
     parts.forEach((id, i) => {
-      const c = comps.get(id) || { name: id, kind: 'unknown' };
+      const c = who(id);
       const x = PADX + i * COL + 10;
       out.push(`<line x1="${cx(i)}" y1="${HEAD + 8}" x2="${cx(i)}" y2="${H - 10}" class="lifeline"/>`);
       out.push(`<g class="seq-head" data-goto-seq="${esc(id)}"><title>${esc(c.name)} · ${esc(kindLabel(c.kind))}</title><rect x="${x}" y="8" width="${COL - 20}" height="${HEAD - 8}" rx="9"/>`
-        + I.iconSvg(c.kind, colors.icon, 26).replace('<svg ', `<svg x="${x + 10}" y="${8 + (HEAD - 8 - 26) / 2}" `)
-        + `<text x="${x + 44}" y="${8 + (HEAD - 8) / 2 - 5}" class="seq-kind">${esc(kindLabel(c.kind).toUpperCase())}</text><text x="${x + 44}" y="${8 + (HEAD - 8) / 2 + 11}" class="seq-name">${esc(trunc(c.name, nameMax))}</text></g>`);
+        + (!icons ? '' : I.iconSvg(c.kind, colors.icon, 26).replace('<svg ', `<svg x="${x + 10}" y="${8 + (HEAD - 8 - 26) / 2}" `))
+        + `<text x="${x + tx}" y="${8 + (HEAD - 8) / 2 - 5}" class="seq-kind">${esc(trunc(caption(id, c), Math.floor((COL - 20 - tx) / 5.6)))}</text><text x="${x + tx}" y="${8 + (HEAD - 8) / 2 + 11}" class="seq-name">${esc(trunc(c.name, nameMax))}</text></g>`);
     });
     // messages
     steps.forEach((r, k) => {
@@ -1132,24 +1479,24 @@
       out.push(`<g class="seq-msg${k === w.step ? ' current' : ''}" data-seq-step="${k}">`);
       out.push(`<rect class="seq-row" x="2" y="${y - ROW / 2 + 3}" width="${W - 4}" height="${ROW - 6}" rx="8"/>`);
       if (!r) { out.push(`<text x="${PADX}" y="${y + 4}" class="seq-label">${k + 1}. missing relation</text></g>`); return; }
-      const a = idx.get(liftRuntime(r.from)), b = idx.get(liftRuntime(r.to));
+      const a = idx.get(r.from), b = idx.get(r.to);
       const col = RC[r.kind] || colors.text2;
-      const async = r.kind === 'async-message' || r.mode === 'async';
-      const marker = k === w.step ? `url(#sq-cur-${async ? 'async' : 'sync'})` : `url(#sq-${async ? 'async' : 'sync'}-${RC[r.kind] ? r.kind : 'runtime-call'})`;
-      const dash = DASH[r.confidence] ? `stroke-dasharray="${DASH[r.confidence]}"` : '';
-      const label = `${(r.labels || []).filter((l) => !/^(publishes|consumes)$/.test(l))[0] || r.protocol || REL_LABEL[r.kind]}`;
-      const tip = `${k + 1}. ${nameOf(r.from)} → ${nameOf(r.to)} · ${REL_LABEL[r.kind]}${r.protocol ? ' · ' + r.protocol : ''}${r.dataDescription ? '\n' + r.dataDescription : ''}`;
-      out.push(`<title>${esc(tip)}</title>`);
+      const async = r.async;
+      const marker = k === w.step ? `url(#sq-cur-${async ? 'async' : 'sync'})` : `url(#sq-${async ? 'async' : 'sync'}-${RC[r.kind] ? r.kind : 'code-dependency'})`;
+      const dash = DASH[r.conf] ? `stroke-dasharray="${DASH[r.conf]}"` : '';
+      const label = r.label;
+      out.push(`<title>${k + 1}. ${esc(r.tip)}</title>`);
       if (a === b) {
         const x = cx(a);
         out.push(`<path d="M${x} ${y - 10} h40 v20 h-38" fill="none" stroke="${col}" stroke-width="1.8" ${dash} marker-end="${marker}" class="seq-line"/>`);
-        out.push(`<text x="${x + 48}" y="${y + 4}" class="seq-label">${esc(trunc(label, 30))}</text>`);
+        out.push(`<text x="${x + 48}" y="${y + 4}" class="seq-label">${esc(trunc(label, 32))}</text>`);
+        if (r.desc) out.push(`<text x="${x + 48}" y="${y + 19}" class="seq-desc">${esc(trunc(r.desc, 32))}</text>`);
       } else {
         const x1 = cx(a) + (b > a ? 4 : -4), x2 = cx(b) + (b > a ? -6 : 6);
         out.push(`<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${col}" stroke-width="1.8" ${dash} marker-end="${marker}" class="seq-line"/>`);
         const span = Math.abs(x2 - x1);
         out.push(`<text x="${(x1 + x2) / 2}" y="${y - 9}" text-anchor="middle" class="seq-label">${esc(trunc(label, Math.max(12, Math.floor(span / 7))))}</text>`);
-        if (r.dataDescription) out.push(`<text x="${(x1 + x2) / 2}" y="${y + 17}" text-anchor="middle" class="seq-desc">${esc(trunc(r.dataDescription, Math.max(12, Math.floor(span / 6.2))))}</text>`);
+        if (r.desc) out.push(`<text x="${(x1 + x2) / 2}" y="${y + 17}" text-anchor="middle" class="seq-desc">${esc(trunc(r.desc, Math.max(12, Math.floor(span / 6.2))))}</text>`);
       }
       out.push(`<g class="seq-badge"><circle cx="${cx(a)}" cy="${y}" r="10"/><text x="${cx(a)}" y="${y + 4}" text-anchor="middle">${k + 1}</text></g>`);
       out.push('</g>');
@@ -1316,7 +1663,7 @@
         <h2 class="d-name mono">${esc(ep.method || iface.type)} ${esc(iface.path)}</h2>
       </div></div>
       <div class="d-actions">
-        <button class="act primary" data-walk-endpoint="${n}" data-unit="${esc(unitId)}" ${ep.callers.length + ep.effects.length ? '' : 'disabled'}>${ui('trace')}Show this request on the map</button>
+        <button class="act primary" data-walk-endpoint="${n}" data-unit="${esc(unitId)}">${ui('sequence')}Sequence</button>
         <button class="act" data-goto="${esc(unitId)}">${ui('prev')}${esc(unit.name)}</button>
       </div>
       <div class="d-section"><h4>Handled at${ep.handlerOwner ? ' · ' + esc(ep.handlerOwner.name) : ''}</h4>${evidenceList(handlerEv, 0, { context: 1 })}</div>
@@ -1326,22 +1673,61 @@
         ${ep.effects.map(effectRow).join('') || `<p class="d-note">${ep.attribution === 'none' ? 'The handler is not inside a module, so its calls cannot be told apart from the rest of the unit.' : 'No outgoing call or message found in the handler file or the modules it imports.'}</p>`}</div>
     `, () => showEndpoint(unitId, n));
   }
+  const requestKey = (unitId, i) => `${unitId}|${i.method || i.type} ${i.path}`;
+  /** Use cases with a step in this handler: from its line to the next handler of the same file. */
+  function useCasesOf(iface) {
+    const h = iface.evidence && iface.evidence[0];
+    if (!h) return [];
+    const after = REQUESTS.map((r) => r.iface.evidence && r.iface.evidence[0]).filter((e) => e && e.file === h.file && e.line > h.line).map((e) => e.line);
+    const end = after.length ? Math.min(...after) : Infinity;
+    return (M.useCases || []).filter((u) => u.steps.some((s) => s.evidence.some((e) => e.file === h.file && e.line >= h.line && e.line < end)));
+  }
+  const REQUESTS = M.components.filter((c) => UNIT_KINDS.has(c.kind)).flatMap((unit) => {
+    // writes first: they are what people look for, and a long list shows only its start
+    const reads = (r) => (r.iface.type === 'page' ? 2 : /^(GET|HEAD|OPTIONS)$/i.test(r.iface.method || '') ? 1 : 0);
+    return T.interfacesOf(unit.id).map((iface, n) => ({ unit, iface, n })).sort((a, b) => reads(a) - reads(b));
+  });
+  /** `POST /orders`, or `<unit id>|POST /orders` when several units have it. */
+  function startRequest(key) {
+    const r = REQUESTS.find((x) => requestKey(x.unit.id, x.iface) === key) || REQUESTS.find((x) => requestKey('', x.iface).toLowerCase() === `|${key.toLowerCase()}`);
+    if (r) return walkEndpoint(r.unit.id, r.n);
+  }
   function walkEndpoint(unitId, n) {
     const unit = comps.get(unitId);
     const iface = T.interfacesOf(unitId)[n];
     const ep = T.endpoint(unitId, iface);
     const steps = [];
     const seen = new Set();
-    const push = (rel, note) => { if (!seen.has(rel)) { seen.add(rel); steps.push({ rel, note }); } };
+    const push = (rel, note, more) => { if (!seen.has(rel)) { seen.add(rel); steps.push({ rel, note, ...more }); } };
+    const home = ep.handlerOwner ? ep.handlerOwner.id : unit.id;
+    const name = `${ep.method || iface.type} ${iface.path}`;
     // upstream first: callers of the gateway, then the gateway route, then direct callers
     for (const x of ep.callers.filter((c) => c.via)) push(x.relation.id, `Caller: ${MATCH_TEXT[x.match]}.`);
-    for (const x of ep.callers.filter((c) => c.gateway)) push(x.relation.id, 'Gateway route that forwards this path.');
-    for (const x of ep.callers.filter((c) => !c.via && !c.gateway)) push(x.relation.id, `Caller: ${MATCH_TEXT[x.match]}.`);
-    for (const x of ep.effects) push(x.relation.id, `Triggered (inferred): ${x.basis === 'same-file' ? 'its code is in the handler file' : x.basis === 'same-module' ? 'its code is in the handler module' : 'its code is in a module the handler imports'}.`);
-    if (!steps.length) return;
-    startWalk({
-      kind: 'endpoint', id: `${unitId}|${n}`, title: `${ep.method || iface.type} ${iface.path}`, description: `Requests into ${unit.name}: who sends them, then what the handler sets off.`,
-      caveats: ['Callers are matched on the request path recorded in the code; what the endpoint triggers is inferred from file locations and imports.'], steps,
+    for (const x of ep.callers.filter((c) => c.gateway)) push(x.relation.id, 'Gateway route that forwards this path.', { to: home });
+    for (const x of ep.callers.filter((c) => !c.via && !c.gateway)) push(x.relation.id, `Caller: ${MATCH_TEXT[x.match]}.`, { to: home });
+    if (!steps.length) {
+      const inApp = iface.type === 'page' || iface.type === 'action';
+      steps.push({ from: inApp ? '@browser' : '@client', to: home, title: name, desc: iface.type === 'page' ? 'opens the page' : iface.type === 'action' ? 'server action' : 'no caller in this code', conf: 'confirmed', evidence: ep.handler ? [ep.handler] : iface.evidence, note: inApp ? 'Where the request is handled.' : 'No call in the model matches this endpoint: its callers are outside the scanned code, or build the URL at runtime.' });
+    }
+    // Depth first, so what a module reaches sits right under it.
+    const been = new Set();
+    const enter = (id) => {
+      if (been.has(id)) return;
+      been.add(id);
+      for (const x of ep.effects) if ((x.owner ? x.owner.id : home) === id) push(x.relation.id, `Triggered (inferred): ${x.basis === 'same-file' ? 'its code is in the handler file' : x.basis === 'same-module' ? 'its code is in the handler module' : 'its code is in a file the handler reaches through imports'}.`, { from: id, conf: 'inferred' });
+      for (const h of ep.hops) if (h.from === id) {
+        const base = h.files.map((f) => f.split('/').pop());
+        steps.push({ from: h.from, to: h.to, title: base.slice(0, 2).join(', ') + (base.length > 2 ? ` +${base.length - 2}` : ''), conf: 'inferred', evidence: h.evidence, note: `Uses ${h.files.join(', ')}.` });
+        enter(h.to);
+      }
+    };
+    enter(home);
+    for (const x of ep.effects) push(x.relation.id, 'Triggered (inferred): its code is in a module the handler imports.', { conf: 'inferred' });
+    const told = useCasesOf(iface);
+    return startWalk({
+      kind: 'endpoint', id: requestKey(unitId, iface), title: name, description: '',
+      caveats: ['Dashed: inferred from the imports the handler uses. It shows who can take part, not the exact order of calls.'], steps,
+      footer: `${told.length ? `<div class="d-section"><h4>Explained step by step</h4>${told.map(useCaseRow).join('')}</div>` : ''}<div class="d-section"><button class="act" data-endpoint-info="${n}" data-unit="${esc(unitId)}">${ui('trace')}Callers and effects in detail</button></div>`,
     });
   }
 
@@ -1522,6 +1908,11 @@
     const v = VIEWS[state.view];
     $('#view-title').textContent = v.title;
     $('#view-desc').textContent = v.desc;
+    const reading = M.guide && M.guide.perspectives && M.guide.perspectives[state.view];
+    $('#view-reading').hidden = !reading;
+    $('#view-reading').innerHTML = rich(reading || '');
+    for (const id of ['#sec-kinds', '#sec-confidence', '#sec-relations']) $(id).hidden = Boolean(special());
+    if (special()) return;
     const all = buildElementsUnfiltered();
     const kindCount = {}, confCount = {}, relCount = {};
     for (const e of all) {
@@ -1529,10 +1920,10 @@
       else { relCount[e.data.kind] = (relCount[e.data.kind] || 0) + 1; confCount[e.data.conf] = (confCount[e.data.conf] || 0) + 1; }
     }
     // libraries are hidden by default in system/dataflow but should be listed if present anywhere in the view's universe
-    const kinds = v.kinds.filter((k) => kindCount[k] || (HK().has(k) && M.components.some((c) => c.kind === k)));
+    const kinds = [...v.kinds, ...(v.kinds.includes('module') ? [] : ['module'])].filter((k) => kindCount[k] || (HK().has(k) && M.components.some((c) => c.kind === k)));
     $('#filter-kinds').innerHTML = kinds.map((k) => `<li data-kind="${k}" class="${HK().has(k) ? 'off' : ''}" role="checkbox" aria-checked="${!HK().has(k)}" tabindex="0"><span class="swatch">${I.iconSvg(k, colors.icon, 24)}</span><span class="label">${esc(kindLabel(k))}</span><span class="count">${kindCount[k] || ''}</span></li>`).join('') || '<li class="disabled"><span class="label">—</span></li>';
     $('#filter-confidence').innerHTML = CONF.filter((c) => confCount[c] || state.hiddenConf.has(c)).map((c) => `<li data-conf="${c}" class="${state.hiddenConf.has(c) ? 'off' : ''}" role="checkbox" aria-checked="${!state.hiddenConf.has(c)}" tabindex="0"><span class="swatch">${lineSwatch(null, c, 24)}</span><span class="label">${esc(c)}</span><span class="count">${confCount[c] || ''}</span></li>`).join('');
-    $('#filter-relations').innerHTML = v.relKinds.filter((k) => relCount[k] || state.hiddenRel.has(k)).map((k) => `<li data-rel="${k}" class="${state.hiddenRel.has(k) ? 'off' : ''}" role="checkbox" aria-checked="${!state.hiddenRel.has(k)}" tabindex="0"><span class="swatch">${arrowSwatch(k, { w: 26 })}</span><span class="label">${esc(REL_LABEL[k])}</span><span class="count">${relCount[k] || ''}</span></li>`).join('') || '<li class="disabled"><span class="label">No relations in this perspective</span></li>';
+    $('#filter-relations').innerHTML = [...v.relKinds, ...(v.relKinds.includes('code-dependency') ? [] : ['code-dependency'])].filter((k) => relCount[k] || state.hiddenRel.has(k)).map((k) => `<li data-rel="${k}" class="${state.hiddenRel.has(k) ? 'off' : ''}" role="checkbox" aria-checked="${!state.hiddenRel.has(k)}" tabindex="0"><span class="swatch">${arrowSwatch(k, { w: 26 })}</span><span class="label">${esc(REL_LABEL[k])}</span><span class="count">${relCount[k] || ''}</span></li>`).join('') || '<li class="disabled"><span class="label">No relations in this perspective</span></li>';
   }
   function toggleFrom(ev) {
     const li = ev.target.closest('li');
@@ -1552,11 +1943,12 @@
   function renderFlows() {
     const sec = $('#sec-flows');
     sec.hidden = state.view !== 'dataflow';
+    if (!M.flows.length && ((M.useCases || []).length || REQUESTS.length)) sec.hidden = true;
     if (sec.hidden) return;
     const flows = M.flows;
     const active = state.walk && state.walk.kind === 'flow' ? state.walk.id : null;
     $('#flow-list').innerHTML = flows.length
-      ? flows.map((f) => `<li data-flow="${esc(f.id)}" class="${active === f.id ? 'active' : ''}" tabindex="0"><b>${esc(f.name)}</b> ${confBadge(f.confidence)}<span class="flow-desc">${esc(f.description || '')}</span><span class="flow-meta">${f.steps.length} steps</span></li>`).join('')
+      ? flows.map((f) => `<li data-flow="${esc(f.id)}" class="${active === f.id ? 'active' : ''}" title="${esc(`${f.confidence}. ${f.description || ''}`)}" tabindex="0"><b>${esc(f.name)}</b><span class="flow-meta">${f.steps.length} steps</span></li>`).join('')
       : '<li class="empty-note">No named flows yet. The analyst adds them from evidence; event flows appear automatically when a topic has both producers and consumers. To follow a request now, select a component and use Find path.</li>';
   }
   function flowFrom(ev) {
@@ -1569,6 +1961,89 @@
   $('#flow-list').addEventListener('click', flowFrom);
   $('#flow-list').addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); flowFrom(ev); } });
 
+  function listOf(sel, items) { $(sel).innerHTML = items.join(''); }
+  function renderUseCases() {
+    const show = state.view === 'dataflow' && (M.useCases || []).length > 0;
+    $('#sec-usecases').hidden = !show;
+    if (show) listOf('#usecase-list', M.useCases.map((u) => `<li data-usecase="${esc(u.id)}" class="${state.walk && state.walk.id === u.id ? 'active' : ''}" title="${esc(u.trigger || u.description || '')}" tabindex="0"><b>${esc(u.name)}</b><span class="flow-meta">${u.steps.length} steps</span></li>`));
+  }
+  function renderRequests() {
+    const show = state.view === 'dataflow' && REQUESTS.length > 0;
+    $('#sec-requests').hidden = !show;
+    if (!show) return;
+    const q = $('#request-filter').value.trim().toLowerCase();
+    $('#request-filter').hidden = REQUESTS.length <= 8;
+    const hits = REQUESTS.filter((r) => !q || requestKey(r.unit.name, r.iface).toLowerCase().includes(q));
+    const max = q || state.allRequests ? Infinity : 12;
+    const many = new Set(REQUESTS.map((r) => r.unit.id)).size > 1;
+    $('#request-count').textContent = REQUESTS.length;
+    let last = null;
+    listOf('#request-list', [...hits.slice(0, max).map((r) => {
+      const key = requestKey(r.unit.id, r.iface);
+      const head = many && r.unit.id !== last ? `<li class="unit">${esc(r.unit.name)}</li>` : '';
+      last = r.unit.id;
+      return `${head}<li data-request="${esc(key)}" class="${state.walk && state.walk.id === key ? 'active' : ''}" tabindex="0"><span class="method">${esc(r.iface.method || r.iface.type)}</span><span class="path">${esc(r.iface.path)}</span></li>`;
+    }), hits.length > max ? `<li class="more" data-more tabindex="0">Show all ${hits.length}</li>` : '', hits.length ? '' : '<li class="unit">No request matches.</li>']);
+  }
+  $('#request-filter').addEventListener('input', renderRequests);
+  function renderDataList() {
+    const rows = [];
+    const on = (type, id) => (state.board && !state.walk && state.board.type === type && (!id || state.board.id === id) ? 'active' : '');
+    const refs = [...ENTITIES.values()].reduce((n, e) => n + (e.references || []).length, 0);
+    if (ENTITIES.size) rows.push(`<li data-board="entities" class="${on('entities')}" tabindex="0"><b>Entities</b><span class="flow-meta">${ENTITIES.size} · ${refs} keys</span></li>`);
+    for (const l of M.lifecycles || []) rows.push(`<li data-board="lifecycle" data-id="${esc(l.id)}" class="${on('lifecycle', l.id)}" tabindex="0"><b>${esc(l.name)}</b><span class="flow-meta">${l.states.length} states</span></li>`);
+    $('#sec-data').hidden = state.view !== 'dataflow' || !rows.length;
+    listOf('#data-list', rows);
+  }
+  const press = (sel, fn) => { $(sel).addEventListener('click', fn); $(sel).addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); fn(ev); } }); };
+  press('#usecase-list', (ev) => { const li = ev.target.closest('[data-usecase]'); if (li) return state.walk && state.walk.id === li.dataset.usecase ? closeWalk() : startUseCase(li.dataset.usecase); });
+  press('#data-list', (ev) => {
+    const li = ev.target.closest('[data-board]');
+    if (!li) return;
+    const same = li.classList.contains('active');
+    openBoard(same ? null : { type: li.dataset.board, id: li.dataset.id });
+  });
+  press('#request-list', (ev) => {
+    if (ev.target.closest('[data-more]')) { state.allRequests = true; return renderRequests(); }
+    const li = ev.target.closest('[data-request]');
+    if (li) return state.walk && state.walk.id === li.dataset.request ? closeWalk() : startRequest(li.dataset.request);
+  });
+  function openBoard(b) {
+    state.walk = null;
+    state.board = b;
+    closeDetailsSilently();
+    writeHash();
+    return render().then(() => { if (b && b.type === 'lifecycle') showLifecycle(b.id); });
+  }
+
+  /** Units or modules (System Map, Data Flow), business areas or folders (Service Map). */
+  function renderDetailSwitch() {
+    const el = $('#detail-switch');
+    const hasAreas = M.components.some((c) => c.kind === 'area');
+    const opts = state.walk && RUNTIME_VIEW(state.view) ? (hasMap(state.walk) ? [['seq', `${ui('sequence', 15)}Sequence`, state.walk.seq], ['map', `${ui('graph', 15)}${state.walk.kind === 'usecase' ? 'Lanes' : 'Map'}`, !state.walk.seq]] : [])
+      : VIEWS[state.view].lift && canUnfold && !state.walk && !state.board ? [['units', 'Units', !unfolded()], ['modules', 'Modules', unfolded()]]
+      : state.view === 'service' && hasAreas ? [['areas', 'Areas', state.areas], ['folders', 'Modules', !state.areas]] : [];
+    el.hidden = !opts.length;
+    el.innerHTML = opts.map(([k, label, on]) => `<button data-detail="${k}" aria-pressed="${on}">${label}</button>`).join('');
+  }
+  $('#detail-switch').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-detail]');
+    if (!b) return;
+    const k = b.dataset.detail;
+    if (k === 'seq' || k === 'map') { if (state.walk && state.walk.seq !== (k === 'seq')) toggleSeq(); return; }
+    if (k === 'units' || k === 'modules') state.unfold = k === 'modules'; else state.areas = k === 'areas';
+    state.isolate = null;
+    closeDetailsSilently();
+    writeHash();
+    render();
+  });
+  function toggleExpanded(id) {
+    if (state.view !== 'service') { state.areas = false; state.focus = unitOf(id); state.expanded.add(id); return switchView('service', id); }
+    if (state.expanded.has(id)) state.expanded.delete(id); else state.expanded.add(id);
+    writeHash();
+    return render().then(() => { const c = comps.get(id); if (state.selected === id && c) showDetails(c); });
+  }
+
   function renderStats() {
     const k = {};
     for (const c of M.components) k[c.kind] = (k[c.kind] || 0) + 1;
@@ -1576,7 +2051,7 @@
     const units = ['service', 'frontend', 'application', 'library', 'function'].reduce((n, x) => n + (k[x] || 0), 0);
     const stores = ['database', 'cache', 'storage'].reduce((n, x) => n + (k[x] || 0), 0);
     const rows = [
-      ['Units', units], ['Modules', k.module || 0], ['Data stores', stores], ['Topics & queues', (k.topic || 0) + (k.queue || 0)], ['External APIs', k['external-api'] || 0],
+      ['Units', units], ['Modules', k.module || 0], ...(k.area ? [['Areas', k.area]] : []), ...((M.useCases || []).length ? [['Use cases', M.useCases.length]] : []), ['Data stores', stores], ['Topics & queues', (k.topic || 0) + (k.queue || 0)], ['External APIs', k['external-api'] || 0],
       ['Relations', rels.length], ['Confirmed', conf.confirmed || 0], ['Inferred', conf.inferred || 0], ['Unverified', conf.unverified || 0], ['Unknowns', (M.unknowns || []).length],
     ];
     $('#stats').innerHTML = rows.map(([a, b]) => `<div class="stat-row"><span>${a}</span><b>${b}</b></div>`).join('');
@@ -1642,17 +2117,28 @@
     const items = [];
     const add = (svg, label, title) => items.push(`<span class="lg"${title ? ` title="${esc(title)}"` : ''}>${svg}${esc(label)}</span>`);
     const view = VIEWS[state.view];
-    if (state.walk && state.walk.seq) {
-      add(arrowSwatch('runtime-call'), 'call (waits for an answer)');
-      add(arrowSwatch('async-message'), 'message (fire and forget)');
-      const confs = new Set(state.walk.steps.map((s) => (relById.get(s.rel) || {}).confidence));
+    if (special() && !(state.walk && state.walk.seq)) {
+      if (state.walk) { add('<span class="badge-sw">n</span>', 'step, in the order the code runs'); add('<span class="badge-sw cur">n</span>', 'current step'); }
+      else if (state.board.type === 'entities') {
+        const quiet = cy.edges('[?quiet]').length > 0, { hubs } = entityLinks();
+        add(arrowSwatch('link', { color: colors.text2 }), quiet ? 'references (foreign key); select a table to see the fields' : 'references (foreign key; the label is the field)');
+        if (hubs.size) add('<b>→</b>&nbsp;', `also references ${[...hubs].map((h) => esc(ENTITIES.get(h).name)).join(', ')}: named on the card, not drawn`);
+      }
+      else add(arrowSwatch('link', { color: colors.text2 }), 'moves to (the label is what triggers it)');
+    } else if (state.walk && state.walk.seq) {
+      const msgs = messagesOf(state.walk).filter(Boolean);
+      const confs = new Set(msgs.map((m) => m.conf));
+      if (state.walk.kind === 'usecase') add(arrowSwatch('link', { color: colors.text2 }), 'next step, in the order the code runs');
+      else if (msgs.some((m) => m.kind === 'step')) add(arrowSwatch('link', { color: colors.text2 }), 'request, then the files it uses');
+      if (msgs.some((m) => m.kind !== 'step' && !m.async)) add(arrowSwatch('runtime-call'), 'call (waits for an answer)');
+      if (msgs.some((m) => m.async)) add(arrowSwatch('async-message'), 'message (fire and forget)');
       if (confs.has('inferred')) add(arrowSwatch('runtime-call', { conf: 'inferred', color: colors.text2 }), 'inferred');
       if (confs.has('unverified')) add(arrowSwatch('runtime-call', { conf: 'unverified', color: colors.text2 }), 'unverified');
       add(`<span class="badge-sw cur">n</span>`, 'current step');
     } else {
       const edges = cy.edges();
       const kinds = new Set(edges.map((e) => e.data('kind')));
-      for (const k of REL_ORDER) if (kinds.has(k)) add(arrowSwatch(k), REL_LABEL[k].toLowerCase());
+      for (const k of REL_ORDER) if (kinds.has(k)) add(arrowSwatch(k), k === 'code-dependency' && edges.some((e) => e.hasClass('counted')) ? 'imports (how many)' : REL_LABEL[k].toLowerCase());
       const econf = new Set(edges.map((e) => e.data('conf')));
       if (view.animated) {
         if (kinds.size) add(`<svg viewBox="0 0 34 10" width="34" height="10"><path d="M1 5H33" stroke="${colors.text2}" stroke-width="1.8" stroke-dasharray="7 4"/></svg>`, 'dashes move with the data', 'Long dashes: synchronous calls. Short dots: asynchronous messages.');
@@ -1695,16 +2181,18 @@
   // ------------------------------------------------------------------ views & hash
   function switchView(v, selectId) {
     if (!VIEWS[v]) return;
-    if (!RUNTIME_VIEW(v) || (v === 'system' && state.walk && state.walk.kind === 'flow')) state.walk = null;
+    if (!RUNTIME_VIEW(v) || (v === 'system' && state.walk && ['flow', 'usecase', 'endpoint'].includes(state.walk.kind))) state.walk = null;
+    if (v !== 'dataflow') state.board = null;
     if (!RUNTIME_VIEW(v)) { state.impact = null; state.picking = null; }
     if (v !== 'service') state.focus = null;
     state.view = v;
-    if (!state.walk) closeDetailsSilently();
-    else showWalk();
+    // In a single application the map of stores says little: open the first use case, once. Closing it shows the map.
+    if (v === 'dataflow' && !selectId && !state.walk && SINGLE && (M.useCases || []).length && !state.met) { state.met = true; return startUseCase(M.useCases[0].id); }
+    if (!state.walk) { if (state.guideOpen && !selectId) showGuide(); else closeDetailsSilently(); } else showWalk();
     writeHash();
     return render().then(() => { if (selectId) select(selectId); });
   }
-  function closeDetailsSilently() { $('#details').hidden = true; state.selected = null; state.riskPanel = null; panel = null; }
+  function closeDetailsSilently() { state.guideOpen = false; $('#details').hidden = true; state.selected = null; state.riskPanel = null; panel = null; }
   document.querySelectorAll('.views button').forEach((b) => b.addEventListener('click', () => switchView(b.dataset.view)));
 
   function writeHash() {
@@ -1713,14 +2201,24 @@
     if (state.focus) p.set('unit', state.focus);
     if (state.selected) p.set('focus', state.selected);
     if (state.walk && state.walk.kind === 'flow') p.set('flow', state.walk.id);
+    if (state.walk && state.walk.kind === 'usecase') p.set('usecase', state.walk.id);
+    if (state.board && !state.walk) p.set('board', state.board.id || state.board.type);
+    if (state.unfold != null) p.set('modules', state.unfold ? '1' : '0');
+    if (state.view === 'service' && M.components.some((c) => c.kind === 'area')) p.set('areas', state.areas ? '1' : '0');
+    if (state.view === 'service' && state.expanded.size) p.set('open', [...state.expanded].join(','));
+    if (state.guideOpen) p.set('guide', '1');
     if (state.walk && state.walk.kind === 'path') p.set('path', state.walk.id);
-    if (state.walk && state.walk.seq) p.set('seq', '1');
+    if (state.walk && state.walk.kind === 'endpoint') p.set('request', state.walk.id);
+    if (state.walk && hasMap(state.walk)) p.set('seq', state.walk.seq ? '1' : '0');
     if (state.isolate) p.set('isolate', state.isolate);
     if (state.riskPanel === 'list') p.set('risks', '1');
     else if (state.riskPanel) p.set('risk', state.riskPanel);
     const h = '#' + p.toString();
     if (location.hash !== h) { lastHash = h; history.replaceState(null, '', h); }
   }
+  // The guide greets the reader once, when there is one and there is room for it beside the map.
+  let greeted = false;
+  function firstOpen() { const go = !greeted && Boolean(M.guide) && window.innerWidth > 1100; greeted = true; return go; }
   let lastHash = '';
   /** Read the URL: returns what to do once the view is drawn. */
   function readHash() {
@@ -1729,14 +2227,19 @@
     if (v && VIEWS[v]) state.view = v;
     state.focus = p.get('unit') && comps.get(p.get('unit')) ? p.get('unit') : null;
     state.isolate = p.get('isolate') && comps.get(p.get('isolate')) ? p.get('isolate') : null;
+    if (p.has('modules')) state.unfold = p.get('modules') === '1';
+    if (p.has('areas')) state.areas = p.get('areas') === '1' && M.components.some((c) => c.kind === 'area');
+    if (p.has('open')) state.expanded = new Set(p.get('open').split(',').filter((id) => comps.has(id)));
+    const bd = p.get('board');
+    state.board = state.view !== 'dataflow' || !bd ? null : bd === 'entities' ? { type: 'entities' } : lifecycleById.has(bd) ? { type: 'lifecycle', id: bd } : null;
     const th = p.get('theme');
     if (normTheme(th)) { state.theme = normTheme(th); document.documentElement.dataset.theme = state.theme; readColors(); cy.style(styles()); }
     const ed = p.get('editor');
     if (ed && EDITORS[ed]) { state.editor = ed; if (store) store.setItem('archimaps.editor', ed); }
-    const seq = p.get('seq') === '1';
+    const seq = p.has('seq') ? p.get('seq') === '1' : null;
     const fl = p.get('flow') && M.flows.find((f) => f.id === p.get('flow'));
     const pa = p.get('path') && p.get('path').split('|');
-    return { focus: p.get('focus'), flow: fl, path: pa && pa.length === 2 && comps.get(pa[0]) && comps.get(pa[1]) ? pa : null, seq, risk: p.get('risk') && riskById.get(p.get('risk')) ? p.get('risk') : null, risks: p.get('risks') === '1' };
+    return { usecase: p.get('usecase'), request: p.get('request'), guide: p.get('guide') === '1' || (!location.hash.slice(1).match(/(focus|flow|usecase|request|path|risk|risks|board)=/) && firstOpen()), focus: p.get('focus'), flow: fl, path: pa && pa.length === 2 && comps.get(pa[0]) && comps.get(pa[1]) ? pa : null, seq, risk: p.get('risk') && riskById.get(p.get('risk')) ? p.get('risk') : null, risks: p.get('risks') === '1' };
   }
   function applyHash() {
     const h = readHash();
@@ -1745,14 +2248,18 @@
     state.impact = null;
     closeDetailsSilently();
     let go;
-    if (h.flow) go = startFlow(h.flow);
+    if (h.usecase) go = startUseCase(h.usecase) || render();
+    else if (h.request) go = startRequest(h.request) || render();
+    else if (h.flow) go = startFlow(h.flow);
     else if (h.path) go = runPath(h.path[0], h.path[1]);
     else go = render();
     return Promise.resolve(go).then(() => {
-      if (h.seq && state.walk && !state.walk.seq) toggleSeq();
+      if (h.seq !== null && state.walk && state.walk.seq !== h.seq) toggleSeq();
       if (h.focus && comps.get(h.focus) && !state.walk) goTo(h.focus);
       if (h.risk && !state.walk) showRisk(h.risk);
       else if (h.risks && !state.walk) showRisks();
+      else if (h.guide && !h.focus && !state.walk) showGuide();
+      else if (state.board && state.board.type === 'lifecycle') showLifecycle(state.board.id);
     });
   }
 
@@ -1762,20 +2269,26 @@
   let sItems = [];
   let sIdx = 0;
   function searchIndex(c) {
-    return [c.name, c.id, c.kind, ...(c.tech || []), c.responsibilities || '', ...(c.interfaces || []).map((i) => i.path), ...(c.evidence || []).map((e) => e.file)].join(' ').toLowerCase();
+    return [c.name, c.id, c.kind, ...(c.tech || []), c.responsibilities || '', ...(c.interfaces || []).map((i) => i.path), ...(c.evidence || []).map((e) => e.file), ...(c.rules || []).map((r) => r.text), ...((c.properties && c.properties.members) || []), ...((c.properties && c.properties.keyFiles) || []).map((f) => f.file), ...(c.env || []).map((v) => v.name), ...(c.entities || []).map((e) => e.name)].join(' ').toLowerCase();
   }
-  const INDEX = M.components.map((c) => [c, searchIndex(c)]);
+  // Requests, use cases and flows are found too, and open as a sequence.
+  const INDEX = [
+    ...M.components.map((c) => [c, searchIndex(c)]),
+    ...(M.useCases || []).map((u) => [{ id: u.id, name: u.name, kind: 'actor', walk: () => startUseCase(u.id), meta: `Use case · ${u.steps.length} steps` }, `${u.name} ${u.trigger || ''} use case`.toLowerCase()]),
+    ...M.flows.map((f) => [{ id: f.id, name: f.name, kind: 'actor', walk: () => startFlow(f), meta: `Flow · ${f.steps.length} steps` }, `${f.name} flow`.toLowerCase()]),
+    ...REQUESTS.map((r) => { const name = `${r.iface.method || r.iface.type} ${r.iface.path}`; return [{ id: requestKey(r.unit.id, r.iface), name, kind: 'actor', walk: () => walkEndpoint(r.unit.id, r.n), meta: `Request · ${r.unit.name}` }, `${name} request`.toLowerCase()]; }),
+  ];
   function runSearch() {
     const q = sInput.value.trim().toLowerCase();
     cy.nodes().removeClass('search-hit');
     if (!q) { sList.hidden = true; return; }
     const terms = q.split(/\s+/);
-    sItems = INDEX.filter(([, idx]) => terms.every((t) => idx.includes(t))).map(([c]) => c)
-      .sort((a, b) => (b.name.toLowerCase().startsWith(q) ? 1 : 0) - (a.name.toLowerCase().startsWith(q) ? 1 : 0) || a.name.localeCompare(b.name)).slice(0, 30);
+    sItems = INDEX.filter(([c, idx]) => !(state.picking && c.walk) && terms.every((t) => idx.includes(t))).map(([c]) => c)
+      .sort((a, b) => (b.name.toLowerCase().includes(q) ? 1 : 0) - (a.name.toLowerCase().includes(q) ? 1 : 0) || (b.name.toLowerCase().startsWith(q) ? 1 : 0) - (a.name.toLowerCase().startsWith(q) ? 1 : 0) || a.name.localeCompare(b.name)).slice(0, 30);
     sIdx = 0;
     sList.innerHTML = sItems.length
-      ? sItems.map((c, i) => `<li role="option" data-id="${esc(c.id)}" aria-selected="${i === 0}"><span class="r-icon">${I.iconSvg(c.kind, colors.icon, 26)}</span><span><span class="r-name">${esc(c.name)}</span><br><span class="r-meta">${esc(kindLabel(c.kind))} · ${esc(c.confidence)}${c.parent && comps.get(c.parent) ? ' · in ' + esc(comps.get(c.parent).name) : ''}</span></span></li>`).join('')
-      : '<li class="r-empty">No component matches.</li>';
+      ? sItems.map((c, i) => `<li role="option" data-id="${esc(c.id)}" aria-selected="${i === 0}"><span class="r-icon">${I.iconSvg(c.kind, colors.icon, 26)}</span><span><span class="r-name">${esc(c.name)}</span><br><span class="r-meta">${c.meta ? esc(c.meta) : `${esc(kindLabel(c.kind))} · ${esc(c.confidence)}`}${c.parent && comps.get(c.parent) ? ' · in ' + esc(comps.get(c.parent).name) : ''}</span></span></li>`).join('')
+      : '<li class="r-empty">Nothing matches.</li>';
     sList.hidden = false;
     sItems.forEach((c) => cy.getElementById(c.id).addClass('search-hit'));
   }
@@ -1793,6 +2306,8 @@
   function pick(id) {
     sList.hidden = true;
     sInput.blur();
+    const hit = sItems.find((c) => c.id === id);
+    if (hit && hit.walk) return hit.walk();
     if (state.picking) return runPath(state.picking, id);
     goTo(id);
   }
@@ -1888,6 +2403,7 @@
     else if (state.walk && (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'k')) { ev.preventDefault(); setStep(state.walk.step - 1); }
     else if ((k === 's' || k === 'S') && state.walk) toggleSeq();
     else if (k === 'i' || k === 'I') { if (state.isolate || state.selected) toggleIsolate(state.isolate ? null : state.selected); }
+    else if (k === 'g' || k === 'G') $('#btn-guide').click();
     else if ((k === 'r' || k === 'R') && RISKS.length) { if (state.riskPanel) closeDetails(); else showRisks(); }
     else if (k === 'f' || k === 'F') $('#zoom-fit').click();
     else if (k === 't' || k === 'T') toggleTheme();

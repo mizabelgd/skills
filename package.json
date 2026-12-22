@@ -1,6 +1,6 @@
 {
   "name": "mizabelgd-skills",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Agent skills collection (Archimaps and more).",
   "private": true,
   "type": "module",
@@ -9,6 +9,6 @@
   "scripts": {
     "test": "node scripts/check-skills.mjs && node --test tests/*/*.test.mjs",
     "check": "node scripts/check-skills.mjs",
-    "example:archimaps": "node skills/engineering/archimaps/scripts/archimaps.mjs run tests/archimaps/fixtures/microservices --out examples/archimaps/shopfront/.archimaps --name Shopfront && node skills/engineering/archimaps/scripts/archimaps.mjs build --out examples/archimaps/shopfront/.archimaps"
+    "example:archimaps": "node skills/engineering/archimaps/scripts/archimaps.mjs run tests/archimaps/fixtures/microservices --out examples/archimaps/shopfront/.archimaps --name Shopfront && node skills/engineering/archimaps/scripts/archimaps.mjs seal --out examples/archimaps/shopfront/.archimaps && node skills/engineering/archimaps/scripts/archimaps.mjs build --out examples/archimaps/shopfront/.archimaps && node skills/engineering/archimaps/scripts/archimaps.mjs run tests/archimaps/fixtures/fullstack --out examples/archimaps/toolshed/.archimaps --name Toolshed && node skills/engineering/archimaps/scripts/archimaps.mjs seal --out examples/archimaps/toolshed/.archimaps && node skills/engineering/archimaps/scripts/archimaps.mjs build --out examples/archimaps/toolshed/.archimaps"
   }
 }

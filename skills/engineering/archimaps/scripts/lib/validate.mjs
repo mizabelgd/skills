@@ -11,15 +11,20 @@
 //  P1  parent must exist and be acyclic                  -> parent removed
 //  D1  duplicate ids                                     -> later duplicates rejected
 //  F1  flow steps must reference existing relations      -> step dropped; empty flow rejected
+//  G1  a rule, caution or guide entry needs evidence     -> dropped
+//  U1  use-case steps need evidence (two at least)       -> step dropped; use case rejected
+//  A1  an area must own source files                     -> rejected
+//  L1  lifecycle transitions need evidence and states    -> dropped
 //  K1  a risk needs a known severity and a title          -> rejected
 //  K2  a scanner or analyst risk needs valid evidence     -> rejected; unknown component ids are dropped
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { redact } from './redact.mjs';
+import { redact, redactLine } from './redact.mjs';
 import { sha1 } from './util.mjs';
 import { checkSchema } from './schema-check.mjs';
 import { SEVERITIES } from './risk-rules.mjs';
+import { validateInsights } from './insights.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const SCHEMA = JSON.parse(fs.readFileSync(path.join(here, '../../schema/archimaps.schema.json'), 'utf8'));
@@ -66,7 +71,7 @@ export function makeEvidenceChecker({ roots, baseDir }) {
       report.droppedEvidence.push({ owner, file: `${e.root}/${e.file}`, line: e.line, reason: 'file not found (E1)' });
       return null;
     }
-    const at = (n) => redact((lines[n - 1] || '').trim()).slice(0, 200);
+    const at = (n) => redactLine(e.file, lines[n - 1]).slice(0, 200);
     if (!e.snippet) {
       if (!Number.isInteger(e.line) || e.line < 1 || e.line > lines.length) {
         report.droppedEvidence.push({ owner, file: `${e.root}/${e.file}`, line: e.line, reason: 'line out of range (E2)' });
@@ -75,7 +80,7 @@ export function makeEvidenceChecker({ roots, baseDir }) {
       e.snippet = at(e.line);
       return e;
     }
-    const want = norm(redact(e.snippet));
+    const want = norm(redactLine(e.file, e.snippet));
     const matches = (n) => n >= 1 && n <= lines.length && (norm(at(n)) === want || (want.length >= 12 && norm(at(n)).includes(want)));
     if (matches(e.line)) {
       e.snippet = at(e.line);
@@ -87,7 +92,7 @@ export function makeEvidenceChecker({ roots, baseDir }) {
           report.relocatedEvidence++;
           return { ...e, line: n, snippet: at(n) };
         }
-    report.droppedEvidence.push({ owner, file: `${e.root}/${e.file}`, line: e.line, reason: 'snippet does not match the cited line (E2)', snippet: redact(e.snippet).slice(0, 120) });
+    report.droppedEvidence.push({ owner, file: `${e.root}/${e.file}`, line: e.line, reason: 'snippet does not match the cited line (E2)', snippet: redactLine(e.file, e.snippet).slice(0, 120) });
     return null;
   };
   return { check, report, sourceHashes };
@@ -114,8 +119,12 @@ export function validateModel(model, { baseDir }) {
       continue;
     }
     seen.add(c.id);
+    if (c.kind === 'area' && !c.properties?.members?.length) {
+      report.rejected.push({ id: c.id, type: 'area', reason: 'its files match no source file (A1)' });
+      continue;
+    }
     const out = { ...c, evidence: checkList(c.evidence, c.id) };
-    if (out.interfaces) out.interfaces = out.interfaces.map((i) => ({ ...i, evidence: checkList(i.evidence, `${c.id} ${i.method || ''} ${i.path}`) })).filter((i) => i.evidence.length || i.origin === 'declared');
+    if (out.interfaces) out.interfaces = out.interfaces.map((i) => ({ ...i, evidence: checkList(i.evidence, `${c.id} ${i.method || ''} ${i.path}`), ...(i.trace ? { trace: { ...i.trace, hops: i.trace.hops.map((h) => ({ ...h, evidence: checkList(h.evidence, `${c.id} ${i.path} trace`) })).filter((h) => h.evidence.length) } } : {}) })).filter((i) => i.evidence.length || i.origin === 'declared');
     if (out.entities) out.entities = out.entities.map((e) => ({ ...e, evidence: checkList(e.evidence, `${c.id} entity ${e.name}`) })).filter((e) => e.evidence.length);
     if (out.dependencies) out.dependencies = out.dependencies.map((d) => ({ ...d, evidence: d.evidence ? checkEvidence(d.evidence, `${c.id} dep ${d.name}`) || undefined : undefined }));
     if (!applyConfidenceRules(out, 'component', report)) continue;
@@ -192,6 +201,9 @@ export function validateModel(model, { baseDir }) {
     flows.push({ ...f, steps, confidence });
   }
 
+  // ---- implementation level: rules, guide, use cases, lifecycles (G1, U1, L1)
+  const insights = validateInsights(model, components, { checkList, report });
+
   // ---- unknowns: keep, but verify evidence
   const unknowns = (model.unknowns || []).map((u) => ({ ...u, evidence: checkList(u.evidence, `unknown: ${u.subject}`) }));
 
@@ -230,14 +242,16 @@ export function validateModel(model, { baseDir }) {
     flows,
     unknowns,
     risks,
+    ...insights,
     sourceHashes: Object.fromEntries(Object.entries(sourceHashes).sort()),
   };
   validated.validation = {
-    rules: 'E1 E2 E3 C1 C2 C3 R1 R2 P1 D1 F1 K1 K2',
+    rules: 'E1 E2 E3 C1 C2 C3 R1 R2 P1 D1 F1 G1 U1 A1 L1 K1 K2',
     summary: {
       components: components.length,
       relations: relations.length,
       flows: flows.length,
+      ...(insights.useCases ? { useCases: insights.useCases.length } : {}),
       rejected: report.rejected.length,
       downgraded: report.downgraded.length,
       droppedEvidence: checker.report.droppedEvidence.length,

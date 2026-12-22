@@ -42,6 +42,13 @@
         "ecosystems": [
           "npm"
         ],
+        "keyFiles": [
+          {
+            "entry": true,
+            "file": "packages/shared/src/index.js",
+            "importedBy": 0
+          }
+        ],
         "path": "packages/shared",
         "sourceFiles": 1
       },
@@ -66,6 +73,38 @@
           },
           "name": "github.com/segmentio/kafka-go",
           "tech": "Kafka"
+        }
+      ],
+      "env": [
+        {
+          "name": "KAFKA_BROKERS",
+          "reads": [
+            {
+              "extractor": "scanner:clients:env",
+              "file": "services/notifications/main.go",
+              "line": 15,
+              "root": "microservices",
+              "snippet": "Brokers: strings.Split(os.Getenv(\"KAFKA_BROKERS\"), \",\"),"
+            }
+          ],
+          "setIn": [
+            "compose service notifications"
+          ]
+        },
+        {
+          "name": "ORDERS_API",
+          "reads": [
+            {
+              "extractor": "scanner:clients:env",
+              "file": "services/notifications/main.go",
+              "line": 24,
+              "root": "microservices",
+              "snippet": "resp, err := http.Get(os.Getenv(\"ORDERS_API\") + \"/api/orders/\" + string(msg.Key))"
+            }
+          ],
+          "setIn": [
+            "compose service notifications"
+          ]
         }
       ],
       "evidence": [
@@ -100,6 +139,13 @@
         "dockerfile": true,
         "ecosystems": [
           "go"
+        ],
+        "keyFiles": [
+          {
+            "entry": true,
+            "file": "services/notifications/main.go",
+            "importedBy": 0
+          }
         ],
         "path": "services/notifications",
         "sourceFiles": 1
@@ -160,6 +206,38 @@
           "version": "^8.11.0"
         }
       ],
+      "env": [
+        {
+          "name": "DATABASE_URL",
+          "reads": [
+            {
+              "extractor": "scanner:clients:env",
+              "file": "services/orders/src/db/pool.js",
+              "line": 3,
+              "root": "microservices",
+              "snippet": "export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });"
+            }
+          ],
+          "setIn": [
+            "compose service orders"
+          ]
+        },
+        {
+          "name": "KAFKA_BROKERS",
+          "reads": [
+            {
+              "extractor": "scanner:clients:env",
+              "file": "services/orders/src/events/publisher.js",
+              "line": 3,
+              "root": "microservices",
+              "snippet": "const kafka = new Kafka({ clientId: 'orders', brokers: process.env.KAFKA_BROKERS.split(',') });"
+            }
+          ],
+          "setIn": [
+            "compose service orders"
+          ]
+        }
+      ],
       "evidence": [
         {
           "extractor": "scanner:manifests",
@@ -204,6 +282,30 @@
           "framework": "js-router",
           "method": "GET",
           "path": "/api/orders",
+          "trace": {
+            "files": [
+              "services/orders/src/routes/orders.js",
+              "services/orders/src/db/pool.js"
+            ],
+            "hops": [
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "services/orders/src/routes/orders.js",
+                    "line": 3,
+                    "root": "microservices",
+                    "snippet": "import { pool } from '../db/pool.js';"
+                  }
+                ],
+                "files": [
+                  "services/orders/src/db/pool.js"
+                ],
+                "from": "mod:microservices/services/orders/src/routes",
+                "to": "mod:microservices/services/orders/src/db"
+              }
+            ]
+          },
           "type": "http"
         },
         {
@@ -226,6 +328,47 @@
           "framework": "js-router",
           "method": "POST",
           "path": "/api/orders",
+          "trace": {
+            "files": [
+              "services/orders/src/routes/orders.js",
+              "services/orders/src/db/pool.js",
+              "services/orders/src/events/publisher.js"
+            ],
+            "hops": [
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "services/orders/src/routes/orders.js",
+                    "line": 3,
+                    "root": "microservices",
+                    "snippet": "import { pool } from '../db/pool.js';"
+                  }
+                ],
+                "files": [
+                  "services/orders/src/db/pool.js"
+                ],
+                "from": "mod:microservices/services/orders/src/routes",
+                "to": "mod:microservices/services/orders/src/db"
+              },
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "services/orders/src/routes/orders.js",
+                    "line": 4,
+                    "root": "microservices",
+                    "snippet": "import { publishOrderCreated } from '../events/publisher.js';"
+                  }
+                ],
+                "files": [
+                  "services/orders/src/events/publisher.js"
+                ],
+                "from": "mod:microservices/services/orders/src/routes",
+                "to": "mod:microservices/services/orders/src/events"
+              }
+            ]
+          },
           "type": "http"
         },
         {
@@ -248,6 +391,30 @@
           "framework": "js-router",
           "method": "GET",
           "path": "/api/orders/:id",
+          "trace": {
+            "files": [
+              "services/orders/src/routes/orders.js",
+              "services/orders/src/db/pool.js"
+            ],
+            "hops": [
+              {
+                "evidence": [
+                  {
+                    "extractor": "scanner:imports",
+                    "file": "services/orders/src/routes/orders.js",
+                    "line": 3,
+                    "root": "microservices",
+                    "snippet": "import { pool } from '../db/pool.js';"
+                  }
+                ],
+                "files": [
+                  "services/orders/src/db/pool.js"
+                ],
+                "from": "mod:microservices/services/orders/src/routes",
+                "to": "mod:microservices/services/orders/src/db"
+              }
+            ]
+          },
           "type": "http"
         }
       ],
@@ -260,6 +427,26 @@
         "dockerfile": true,
         "ecosystems": [
           "npm"
+        ],
+        "keyFiles": [
+          {
+            "entry": true,
+            "file": "services/orders/src/routes/orders.js",
+            "importedBy": 1
+          },
+          {
+            "entry": true,
+            "file": "services/orders/src/index.js",
+            "importedBy": 0
+          },
+          {
+            "file": "services/orders/src/db/pool.js",
+            "importedBy": 1
+          },
+          {
+            "file": "services/orders/src/events/publisher.js",
+            "importedBy": 1
+          }
         ],
         "path": "services/orders",
         "sourceFiles": 4
@@ -347,6 +534,60 @@
           "tech": "Uvicorn"
         }
       ],
+      "env": [
+        {
+          "name": "KAFKA_BOOTSTRAP",
+          "reads": [
+            {
+              "extractor": "scanner:clients:env",
+              "file": "services/payments/app/consumer.py",
+              "line": 10,
+              "root": "microservices",
+              "snippet": "consumer = AIOKafkaConsumer(\"order.created\", bootstrap_servers=os.environ[\"KAFKA_BOOTSTRAP\"])"
+            },
+            {
+              "extractor": "scanner:clients:env",
+              "file": "services/payments/app/producer.py",
+              "line": 5,
+              "root": "microservices",
+              "snippet": "producer = AIOKafkaProducer(bootstrap_servers=os.environ[\"KAFKA_BOOTSTRAP\"])"
+            }
+          ],
+          "setIn": [
+            "compose service payments"
+          ]
+        },
+        {
+          "name": "REDIS_URL",
+          "reads": [
+            {
+              "extractor": "scanner:clients:env",
+              "file": "services/payments/app/cache.py",
+              "line": 5,
+              "root": "microservices",
+              "snippet": "client = redis.from_url(os.environ[\"REDIS_URL\"])"
+            }
+          ],
+          "setIn": [
+            "compose service payments"
+          ]
+        },
+        {
+          "name": "STRIPE_API_KEY",
+          "reads": [
+            {
+              "extractor": "scanner:clients:env",
+              "file": "services/payments/app/stripe_client.py",
+              "line": 10,
+              "root": "microservices",
+              "snippet": "auth=(os.environ[\"STRIPE_API_KEY\"], \"\"),"
+            }
+          ],
+          "setIn": [
+            "compose service payments"
+          ]
+        }
+      ],
       "evidence": [
         {
           "file": "services/payments/app/consumer.py",
@@ -383,6 +624,13 @@
           "framework": "python-decorator",
           "method": "GET",
           "path": "/api/payments/{payment_id}",
+          "trace": {
+            "files": [
+              "services/payments/app/main.py",
+              "services/payments/app/cache.py"
+            ],
+            "hops": []
+          },
           "type": "http"
         }
       ],
@@ -395,6 +643,33 @@
         "dockerfile": true,
         "ecosystems": [
           "pypi"
+        ],
+        "keyFiles": [
+          {
+            "entry": true,
+            "file": "services/payments/app/main.py",
+            "importedBy": 0
+          },
+          {
+            "file": "services/payments/app/cache.py",
+            "importedBy": 1
+          },
+          {
+            "file": "services/payments/app/producer.py",
+            "importedBy": 1
+          },
+          {
+            "file": "services/payments/app/stripe_client.py",
+            "importedBy": 1
+          },
+          {
+            "file": "services/payments/app/__init__.py",
+            "importedBy": 0
+          },
+          {
+            "file": "services/payments/app/consumer.py",
+            "importedBy": 0
+          }
         ],
         "path": "services/payments",
         "sourceFiles": 6
@@ -444,6 +719,23 @@
           "version": "^18.3.1"
         }
       ],
+      "env": [
+        {
+          "name": "VITE_API_URL",
+          "reads": [
+            {
+              "extractor": "scanner:clients:env",
+              "file": "web/src/api.js",
+              "line": 1,
+              "root": "microservices",
+              "snippet": "const API_URL = import.meta.env.VITE_API_URL;"
+            }
+          ],
+          "setIn": [
+            "compose service web"
+          ]
+        }
+      ],
       "evidence": [
         {
           "extractor": "scanner:manifests",
@@ -480,6 +772,17 @@
         "entryPoint": true,
         "exposedPorts": [
           "5173:5173"
+        ],
+        "keyFiles": [
+          {
+            "entry": true,
+            "file": "web/src/main.jsx",
+            "importedBy": 0
+          },
+          {
+            "file": "web/src/api.js",
+            "importedBy": 1
+          }
         ],
         "path": "web",
         "sourceFiles": 2
@@ -841,7 +1144,10 @@
       "properties": {
         "files": 1,
         "keyFiles": [
-          "services/orders/src/db/pool.js"
+          {
+            "file": "services/orders/src/db/pool.js",
+            "importedBy": 1
+          }
         ],
         "layerSource": "naming convention (inferred)",
         "path": "services/orders/src/db"
@@ -869,7 +1175,10 @@
       "properties": {
         "files": 1,
         "keyFiles": [
-          "services/orders/src/events/publisher.js"
+          {
+            "file": "services/orders/src/events/publisher.js",
+            "importedBy": 1
+          }
         ],
         "layerSource": "naming convention (inferred)",
         "path": "services/orders/src/events"
@@ -965,7 +1274,11 @@
       "properties": {
         "files": 1,
         "keyFiles": [
-          "services/orders/src/routes/orders.js"
+          {
+            "entry": true,
+            "file": "services/orders/src/routes/orders.js",
+            "importedBy": 1
+          }
         ],
         "layerSource": "naming convention (inferred)",
         "path": "services/orders/src/routes"
@@ -1142,7 +1455,7 @@
     "analyst": true,
     "declared": false,
     "name": "archimaps",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "limitations": [
     "Dynamic behaviour (reflection, service discovery, runtime-computed URLs/topics) cannot be resolved statically; such items are marked unverified.",
@@ -1252,6 +1565,7 @@
     },
     {
       "confidence": "confirmed",
+      "count": 1,
       "evidence": [
         {
           "extractor": "scanner:imports",
@@ -1273,6 +1587,7 @@
     },
     {
       "confidence": "confirmed",
+      "count": 1,
       "evidence": [
         {
           "extractor": "scanner:imports",
@@ -1294,6 +1609,7 @@
     },
     {
       "confidence": "confirmed",
+      "count": 1,
       "evidence": [
         {
           "extractor": "scanner:imports",
@@ -2251,6 +2567,14 @@
     }
   ],
   "schemaVersion": "1.0",
+  "source": [
+    {
+      "commit": "4dbd0bad631842e5eeb7592a9f4e917bc4a606c4",
+      "committedAt": "2026-12-21T17:57:13-03:00",
+      "root": "microservices",
+      "uncommitted": 0
+    }
+  ],
   "sourceHashes": {
     "microservices/.github/workflows/deploy.yml": "e075b72c413f",
     "microservices/docker-compose.yml": "cd0023562628",
@@ -2318,7 +2642,7 @@
     "droppedEvidence": [],
     "orphanAnnotations": [],
     "rejected": [],
-    "rules": "E1 E2 E3 C1 C2 C3 R1 R2 P1 D1 F1 K1 K2",
+    "rules": "E1 E2 E3 C1 C2 C3 R1 R2 P1 D1 F1 G1 U1 A1 L1 K1 K2",
     "schemaErrors": [],
     "summary": {
       "byConfidence": {

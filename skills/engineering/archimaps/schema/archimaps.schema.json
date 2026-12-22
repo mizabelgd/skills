@@ -166,6 +166,70 @@
         },
         "additionalProperties": false
       }
+    },
+    "guide": {
+      "type": "object",
+      "description": "How to read this repository, written by the analyst.",
+      "properties": {
+        "overview": {
+          "type": "string"
+        },
+        "perspectives": {
+          "type": "object",
+          "properties": {
+            "system": {
+              "type": "string"
+            },
+            "service": {
+              "type": "string"
+            },
+            "dataflow": {
+              "type": "string"
+            },
+            "infra": {
+              "type": "string"
+            }
+          }
+        },
+        "concepts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/guideEntry"
+          }
+        },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/guideEntry"
+          }
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/guideEntry"
+          }
+        },
+        "readFirst": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/guideEntry"
+          }
+        }
+      }
+    },
+    "useCases": {
+      "type": "array",
+      "description": "What the code does when something happens, step by step, each step at a file and line.",
+      "items": {
+        "$ref": "#/definitions/useCase"
+      }
+    },
+    "lifecycles": {
+      "type": "array",
+      "description": "The states of an entity and what moves it between them.",
+      "items": {
+        "$ref": "#/definitions/lifecycle"
+      }
     }
   },
   "definitions": {
@@ -234,8 +298,31 @@
             "ws",
             "cli",
             "event",
-            "other"
+            "other",
+            "page",
+            "action"
           ]
+        },
+        "trace": {
+          "type": "object",
+          "description": "What the handler can reach through imports, grouped by module. Not a call graph.",
+          "required": ["hops", "files"],
+          "properties": {
+            "hops": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["from", "to", "files", "evidence"],
+                "properties": {
+                  "from": { "type": "string" },
+                  "to": { "type": "string" },
+                  "files": { "type": "array", "items": { "type": "string" } },
+                  "evidence": { "type": "array", "items": { "$ref": "#/definitions/evidence" } }
+                }
+              }
+            },
+            "files": { "type": "array", "items": { "type": "string" } }
+          }
         },
         "method": {
           "type": "string"
@@ -284,6 +371,7 @@
             "service",
             "frontend",
             "module",
+            "area",
             "library",
             "database",
             "cache",
@@ -379,6 +467,31 @@
                 "items": {
                   "$ref": "#/definitions/evidence"
                 }
+              },
+              "references": {
+                "type": "array",
+                "description": "Foreign keys written in the schema.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "to",
+                    "evidence"
+                  ],
+                  "properties": {
+                    "to": {
+                      "type": "string"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "evidence": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/definitions/evidence"
+                      }
+                    }
+                  }
+                }
               }
             }
           }
@@ -388,6 +501,52 @@
         },
         "stale": {
           "type": "boolean"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/claim"
+          }
+        },
+        "cautions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/claim"
+          }
+        },
+        "env": {
+          "type": "array",
+          "description": "Environment variables the code of a unit reads. Names only, never values.",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "reads"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "purpose": {
+                "type": "string"
+              },
+              "ifMissing": {
+                "type": "string"
+              },
+              "setIn": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "reads": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/evidence"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -460,6 +619,10 @@
         },
         "stale": {
           "type": "boolean"
+        },
+        "count": {
+          "type": "integer",
+          "description": "Import statements behind a code dependency."
         }
       }
     },
@@ -590,6 +753,195 @@
             "reason": {
               "type": "string"
             }
+          }
+        }
+      }
+    },
+    "claim": {
+      "type": "object",
+      "description": "A statement about the code (a rule that holds, or something to be careful with) and the lines that show it.",
+      "required": [
+        "text",
+        "evidence"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/evidence"
+          }
+        }
+      }
+    },
+    "guideEntry": {
+      "type": "object",
+      "required": [
+        "evidence"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "definition": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "where": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/evidence"
+          }
+        }
+      }
+    },
+    "useCase": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "steps",
+        "confidence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "trigger": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "confidence": {
+          "$ref": "#/definitions/confidence"
+        },
+        "rationale": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/definitions/origin"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "title",
+              "evidence"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "detail": {
+                "type": "string"
+              },
+              "component": {
+                "type": "string"
+              },
+              "evidence": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/evidence"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "lifecycle": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "states",
+        "transitions"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "entity": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/definitions/origin"
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "transitions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "from",
+              "to",
+              "evidence"
+            ],
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "trigger": {
+                "type": "string"
+              },
+              "evidence": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/evidence"
+                }
+              }
+            }
+          }
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/evidence"
           }
         }
       }

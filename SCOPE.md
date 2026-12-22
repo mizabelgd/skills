@@ -34,7 +34,8 @@ It is closed when it:
 - **Static analysis only.** It does not trace traffic, read live clusters, or call cloud APIs. Paths are reachability built from evidenced hops.
 - **One offline HTML file.** No hosted viewer, network requests, telemetry or build step for the map.
 - **No install step.** Dependencies are vendored with their licenses. Features that need `npm install` (or similar) at run time are out of scope.
-- **Units and modules, not functions.** Function-level call graphs belong to code search and language servers.
+- **Units, modules and areas are drawn; functions are not.** Function-level call graphs belong to code search and language servers. Use cases reach the implementation another way: the analyst picks the steps worth reading, and each cites its file and line.
+- **The analysed repository only.** Outside systems appear at the border, at the code that reaches them. Archimaps does not explain their internals.
 - **The analyst never edits code or `model.json`.** It writes only `.archimaps/analysis.json`, and the validator has the last word.
 
 Ecosystem coverage (new frameworks, clients, IaC types) is **in** scope. See `skills/engineering/archimaps/references/detectors.md`. A catalog entry with a fixture and a negative test is the easiest contribution to accept.

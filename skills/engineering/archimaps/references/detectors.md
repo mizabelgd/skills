@@ -11,14 +11,14 @@ The Discovery Engine runs every detector whose `match(rel, lang)` accepts a file
 | `runtime` | Dockerfile, docker-compose*.yml, .env*, nginx conf, Procfile, application/appsettings/config files, vite/next config | `dockerfile`, `compose-service`, `env-def`, `config-endpoint`, `proxy`, `process`, `orm-provider` |
 | `orchestration` | Kubernetes YAML, Helm Chart.yaml / values | `k8s-workload`, `k8s-service`, `k8s-ingress`, `k8s-config`, `helm-chart`, `helm-values` |
 | `iac` | *.tf, serverless.yml, CI workflows | `tf-resource`, `tf-module`, `tf-provider`, `serverless-fn`, `pipeline` |
-| `entities` | *.sql, schema.prisma, source files | `entity` (tables, ORM models, collections) |
+| `entities` | *.sql, schema.prisma, source files | `entity` (tables, ORM models, collections), `entity-ref` (foreign keys: SQL, Prisma, Drizzle, SQLAlchemy, Django) |
 | `hygiene` | source and configuration files, Dockerfile, compose, Kubernetes YAML, key files (lockfiles and minified files skipped) | `risk`: credentials, privileged containers, published data store ports, root images, unpinned images, missing resource limits. The rules are in `references/model.md` → Risks |
 
 ## Frameworks and clients recognised
 
 | Area | Recognised |
 |---|---|
-| HTTP servers | Express, Fastify, Koa, hapi, NestJS, Hono, Next.js API routes / route handlers, FastAPI, Flask, Django (urls.py), Starlette, Spring MVC/WebFlux, JAX-RS, Ktor, Gin/Echo/Fiber/chi/gorilla, net/http, ASP.NET (controllers & minimal APIs), Laravel, Rails routes, Actix, Axum, gRPC (.proto), GraphQL SDL |
+| HTTP servers | Express, Fastify, Koa, hapi, NestJS, Hono, Next.js API routes, route handlers, App Router pages and Server Actions, FastAPI, Flask, Django (urls.py), Starlette, Spring MVC/WebFlux, JAX-RS, Ktor, Gin/Echo/Fiber/chi/gorilla, net/http, ASP.NET (controllers & minimal APIs), Laravel, Rails routes, Actix, Axum, gRPC (.proto), GraphQL SDL |
 | Data stores | PostgreSQL, MySQL/MariaDB, MongoDB, Redis, SQLite, SQL Server, Cassandra, Elasticsearch/OpenSearch, Neo4j, DynamoDB, Memcached. ORMs: Prisma, TypeORM, Sequelize, Knex, Drizzle, SQLAlchemy, Django ORM, JPA/Hibernate, GORM, EF Core, Dapper |
 | Messaging | Kafka, RabbitMQ (AMQP), SQS, SNS, EventBridge, NATS, Google Pub/Sub, Azure Service Bus, MQTT, BullMQ/Bull (Redis), MassTransit |
 | HTTP clients | fetch, axios, got, ky, requests, httpx, aiohttp, Go net/http, RestTemplate, WebClient, OpenFeign, HttpClient (.NET), Faraday/HTTParty, reqwest |
@@ -36,12 +36,16 @@ Languages with partial coverage (manifests and routes, but fewer clients): Ruby,
 ## How the Analyzer turns facts into architecture
 
 - **Units.** One unit per directory that holds a manifest. A workspace root that holds nothing but sub-packages is not a component. Kind:
+  - `application` when it is a full-stack Next.js, Nuxt or SvelteKit project (interface and server code in one unit);
   - `frontend` when it has a UI framework;
   - `service` when it has a server framework, routes or a message consumer;
   - `library` when another unit imports it;
   - `application` otherwise.
-- **Modules.** The first directory level below the unit's common source prefix (e.g. `src/`, or `src/main/java/com/acme/orders/`). Requires ≥ 2 such directories. The layer comes from naming conventions and is marked as such.
+- **Modules.** The first directory level below the unit's common source prefix (e.g. `src/`, or `src/main/java/com/acme/orders/`). Requires ≥ 2 such directories. A folder that only holds the source tree (`src/`) is looked through. A module with more than 15 source files is split again into its subfolders that hold at least 3, up to 3 levels deep; the map opens them on demand. Imports made by test files do not count. The layer comes from naming conventions and is marked as such.
 - **Runtime targets** are resolved through declared hosts: compose service names, Kubernetes Service names (mapped by selector), Helm dependencies, Terraform resource names. The value of an environment variable is read from the compose service that *builds* the unit, from `.env*` files in the unit's directory, or from Kubernetes manifests whose image matches the unit (that last one is inferred).
+- **Managed data stores.** A database URL whose host is outside the repository gives a data store, not an external API; pooled and direct hosts of one provider are one store.
+- **Key files** are ranked by how many files import them, then by being an entry point.
+- **Environment variables** list where the unit's code reads each one and which files set it.
 - **Fallbacks are explicit.**
   - Exactly one instance of the engine → `inferred`, with a rationale.
   - None or several → an `unresolved:` component (`unverified`) plus an `unknowns` entry.

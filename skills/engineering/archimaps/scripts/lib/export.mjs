@@ -62,14 +62,15 @@ export function toMermaid(model, view = 'system') {
   if (view === 'service') {
     out.push('flowchart TB');
     const units = new Map();
-    for (const r of model.relations.filter((x) => x.kind === 'code-dependency')) {
+    for (const r of model.relations.filter((x) => x.kind === 'code-dependency' && comps.get(x.from)?.kind !== 'area')) {
       nodes.add(r.from);
       nodes.add(r.to);
-      addEdge(r.from, r.to, 'imports', r.confidence);
+      addEdge(r.from, r.to, r.count > 1 ? `${r.count} imports` : 'imports', r.confidence);
     }
     for (const id of nodes) {
       const c = comps.get(id);
-      const parent = c?.kind === 'module' ? c.parent : null;
+      if (c?.kind === 'area') continue;
+      const parent = c?.kind === 'module' ? lift(id) : null;
       (units.get(parent) || units.set(parent, []).get(parent)).push(id);
     }
     for (const [parent, members] of [...units.entries()].sort(([a], [b]) => String(a).localeCompare(String(b)))) {

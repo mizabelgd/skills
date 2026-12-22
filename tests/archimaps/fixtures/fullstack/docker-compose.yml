@@ -1,0 +1,16 @@
+services:
+  web:
+    build: .
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      DATABASE_URL: postgres://toolshed@db:5432/toolshed
+      PAYMENTS_KEY: ${PAYMENTS_KEY}
+      REMINDERS_TOKEN: ${REMINDERS_TOKEN}
+    depends_on:
+      - db
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: toolshed
+      POSTGRES_HOST_AUTH_METHOD: trust

@@ -1,5 +1,6 @@
 // Detector: inbound interfaces (HTTP routes, GraphQL, gRPC services).
-// Emits { type: 'route', method, path, framework }.
+// Emits { type: 'route', method, path, framework }. Screens (`PAGE /orders`) and Next.js server
+// actions (`ACTION saveOrder`) are entry points too: in a full-stack app most writes come in through them.
 import { CODE_LANGS } from '../source.mjs';
 import { dirOf } from '../util.mjs';
 
@@ -21,6 +22,47 @@ export default {
   id: 'routes',
   match: (rel, lang) => CODE_LANGS.has(lang) || lang === 'proto' || /\.(graphql|gql)$/.test(rel),
   detect(ctx) {
+    const out = find(ctx);
+    if (ctx.lang === 'js' && out.length) {
+      const usesAt = importUses(ctx.code);
+      for (const r of out) if (r.type === 'route') r.uses = usesAt(r.evidence[0].line - 1);
+    }
+    return out;
+  },
+};
+
+/**
+ * Which import lines the top-level statement around a line uses, directly or through helpers of the same file.
+ * Two handlers in one file then keep their own imports apart. Name matching only: it is not a call graph.
+ */
+export function importUses(code) {
+  const imports = []; // { names, lines }
+  const inImport = new Set();
+  for (let i = 0; i < code.length; i++) {
+    if (!/^\s*(import\b(?!\s*\()|(?:const|let|var)\s+[\w{][^=]*=\s*require\()/.test(code[i])) continue;
+    let j = i;
+    while (j < code.length - 1 && j - i < 60 && !/['"][^'"]+['"]/.test(code[j])) j++;
+    const names = (code.slice(i, j + 1).join(' ').replace(/['"][^'"]*['"].*$/, '').replace(/\b\w+\s+as\s+/g, '').match(/[A-Za-z_$][\w$]*/g) || []).filter((n) => !/^(import|type|from|const|let|var|require)$/.test(n));
+    imports.push({ names: new Set(names), line: j + 1 });
+    for (let k = i; k <= j; k++) inImport.add(k);
+    i = j;
+  }
+  const blocks = [];
+  code.forEach((l, i) => {
+    if (inImport.has(i)) return;
+    if (!blocks.length || (/^[^\s})\];,]/.test(l))) blocks.push({ start: i, name: (l.match(/^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?|const|let|var|class)\s+([\w$]+)/) || [])[1], words: new Set() });
+    for (const w of l.match(/[A-Za-z_$][\w$]*/g) || []) blocks[blocks.length - 1].words.add(w);
+  });
+  return (line) => {
+    const first = blocks.filter((b) => b.start <= line).pop();
+    if (!first) return imports.map((m) => m.line);
+    const seen = new Set([first]);
+    for (const b of seen) for (const o of blocks) if (o.name && b.words.has(o.name)) seen.add(o);
+    return imports.filter((m) => !m.names.size || [...seen].some((b) => [...m.names].some((n) => b.words.has(n)))).map((m) => m.line);
+  };
+}
+
+function find(ctx) {
     const out = [];
     const add = (i, method, path, framework) =>
       out.push({ type: 'route', method: String(method).toUpperCase(), path: path || '/', framework, file: ctx.rel, dir: ctx.dir, evidence: [ctx.ev(i, `routes:${framework}`)] });
@@ -42,6 +84,32 @@ export default {
         const i = code.findIndex((l) => /export\s+default/.test(l));
         if (i !== -1) add(i, 'ANY', p, 'filesystem');
       }
+    }
+
+    // Next.js App Router: a page is a screen; `"use server"` functions are callable from the browser.
+    const page = lang === 'js' && rel.match(/(?:^|\/)app\/(.*?)\/?page\.(?:jsx?|tsx?|mdx)$/);
+    if (page) {
+      const i = code.findIndex((l) => /export\s+default/.test(l));
+      const p = '/' + page[1].split('/').filter((s) => s && !/^\(.*\)$/.test(s) && !s.startsWith('@')).map((s) => s.replace(/^\[+(?:\.\.\.)?([^\]]+)\]+$/, ':$1')).join('/');
+      if (i !== -1) add(i, 'PAGE', p, 'next-page');
+    }
+    if (lang === 'js') {
+      const DIRECTIVE = /^\s*['"]use server['"]\s*;?\s*$/;
+      const first = code.findIndex((l) => l.trim());
+      const FN = /(?:async\s+function\s+(\w+)|(?:const|let)\s+(\w+)\s*(?::[^=]+)?=\s*(?:\w+\(\s*)?async\b)/;
+      if (first !== -1 && DIRECTIVE.test(code[first])) {
+        code.forEach((l, i) => {
+          const m = /^\s*export\s/.test(l) && l.match(FN);
+          if (m) add(i, 'ACTION', m[1] || m[2], 'next-action');
+        });
+      } else
+        code.forEach((l, i) => {
+          if (!DIRECTIVE.test(l)) return;
+          for (let k = i; k >= Math.max(0, i - 8); k--) {
+            const m = code[k].match(FN);
+            if (m) return void add(k, 'ACTION', m[1] || m[2], 'next-action');
+          }
+        });
     }
 
     if (lang === 'proto') {
@@ -114,5 +182,4 @@ export default {
       }
     });
     return out;
-  },
-};
+}

@@ -22,11 +22,26 @@ const LAYER_BY_NAME = [
   [/^(utils?|lib|libs|common|shared|helpers?|config|configs?|constants?|types?|internal|pkg|support|middlewares?)$/, 'support'],
 ];
 
+// Folders that only hold the source tree: their subfolders are the modules, not the folder itself.
+const SOURCE_ROOTS = new Set(['src', 'source', 'lib-src']);
+const SPLIT_FILES = 15; // a module with more source files than this shows its subfolders as modules of their own
+const CHILD_FILES = 3; // …when they hold at least this many files (smaller ones stay in the parent)
+const SPLIT_DEPTH = 3;
+const KEY_FILES = 8;
+const ENTRY_FILE = /(^|\/)(main|index|app|server|cli|program|startup|worker|route|page|layout|middleware|proxy|urls|wsgi|asgi|manage)\.[a-z]+$/i;
+
 const VENDOR_HOSTS = [
   [/(^|\.)stripe\.com$/, 'Stripe'], [/(^|\.)twilio\.com$/, 'Twilio'], [/(^|\.)sendgrid\.(com|net)$/, 'SendGrid'], [/(^|\.)openai\.com$/, 'OpenAI'],
   [/(^|\.)anthropic\.com$/, 'Anthropic'], [/(^|\.)slack\.com$/, 'Slack'], [/(^|\.)sentry\.io$/, 'Sentry'], [/(^|\.)github\.com$/, 'GitHub'],
   [/(^|\.)googleapis\.com$/, 'Google APIs'], [/(^|\.)amazonaws\.com$/, 'AWS'], [/(^|\.)mailgun\.(net|org)$/, 'Mailgun'], [/(^|\.)auth0\.com$/, 'Auth0'],
   [/(^|\.)paypal\.com$/, 'PayPal'], [/(^|\.)shopify\.com$/, 'Shopify'], [/(^|\.)supabase\.co$/, 'Supabase'], [/(^|\.)firebaseio\.com$/, 'Firebase'],
+];
+
+// Managed data stores, told by their hosts: they are stores, not APIs, and pooled and direct hosts are one store.
+const STORE_HOSTS = [
+  [/(^|\.)neon\.tech$/, 'Neon'], [/(^|\.)supabase\.(co|com)$/, 'Supabase'], [/\.rds\.amazonaws\.com$/, 'Amazon RDS'], [/\.cache\.amazonaws\.com$/, 'Amazon ElastiCache'],
+  [/(^|\.)upstash\.io$/, 'Upstash'], [/(^|\.)mongodb\.net$/, 'MongoDB Atlas'], [/(^|\.)psdb\.cloud$/, 'PlanetScale'], [/\.(database|redis\.cache)\.(windows|azure)\.(net|com)$/, 'Azure'],
+  [/(^|\.)ondigitalocean\.com$/, 'DigitalOcean'], [/(^|\.)render\.com$/, 'Render'], [/(^|\.)(railway\.app|rlwy\.net)$/, 'Railway'], [/(^|\.)redis-cloud\.com$|(^|\.)redislabs\.com$/, 'Redis Cloud'],
 ];
 
 const TOPIC_KIND = (tech) => (/RabbitMQ|SQS|Amazon MQ|Service Bus$|BullMQ|Bull|Bee-Queue|Redis/.test(tech) ? 'queue' : 'topic');
@@ -81,6 +96,7 @@ class Builder {
         if (r.confidence === 'confirmed') delete prev.rationale;
       }
       if (r.labels) prev.labels = uniq([...(prev.labels || []), ...r.labels]).sort();
+      if (r.count) prev.count = (prev.count || 0) + r.count;
       return prev;
     }
     const full = { origin: 'scanner', ...r, id, evidence: mergeEvidence(r.evidence || []) };
@@ -216,7 +232,16 @@ export function analyze(inventory, options = {}) {
     let reason;
     let reasonEv = [];
     const first = (cat) => cats[cat]?.[0];
-    if (cats.ui && !cats.server && !(routesHere.length && !first('ui').info.alsoServer)) {
+    // Next.js, Nuxt, SvelteKit…: a server runs in the same unit once it has handlers, server actions or a data client
+    const serverSide = first('ui') && cats.ui.find((x) => x.info.alsoServer) && !cats.server
+      ? routesHere.find((f) => f.method !== 'PAGE') || uf.find((f) => (f.type === 'lib-import' && ['datastore', 'orm'].includes(f.category)) || f.type === 'orm-provider')
+      : null;
+    if (serverSide) {
+      kind = 'application';
+      const ui = cats.ui.find((x) => x.info.alsoServer);
+      reason = `full-stack ${ui.info.tech} application: the interface and the server code live in the same unit`;
+      reasonEv = [ui.d.evidence, serverSide.evidence[0]];
+    } else if (cats.ui && !cats.server && !(routesHere.length && !first('ui').info.alsoServer)) {
       kind = 'frontend';
       reason = `depends on UI framework ${first('ui').info.tech}`;
       reasonEv = [first('ui').d.evidence];
@@ -246,6 +271,7 @@ export function analyze(inventory, options = {}) {
     }
     if (cats.ui && cats.server && kind === 'service') techs.push('(also serves UI)');
     u.kind = kind;
+    u.fullStack = Boolean(serverSide);
     u.cats = cats;
     const manifestEv = u.manifests.map((m) => m.evidence[0]);
     B.comp({
@@ -266,53 +292,79 @@ export function analyze(inventory, options = {}) {
         dependencyCount: u.deps.filter((d) => !d.dev).length,
         sourceFiles: (u.files || []).length,
         dockerfile: hasDocker || undefined,
+        fullStack: serverSide ? true : undefined,
       },
     });
   }
 
   // ---------------------------------------------------------------- modules
+  // Folders become modules. Source roots (`src/`) are looked through even when other folders sit beside
+  // them, and a large module shows its own subfolders as nested modules, so a monolith is never one box.
   const moduleOfFile = new Map(); // root|file -> module id or unit id
   for (const u of realUnits) {
-    const files = (u.files || []).map((f) => (u.dir ? f.slice(u.dir.length + 1) : f));
-    const dirs = files.map((f) => dirOf(f).split('/').filter(Boolean));
-    let prefix = dirs.length ? dirs[0].slice() : [];
-    for (const d of dirs) {
-      let k = 0;
-      while (k < prefix.length && k < d.length && prefix[k] === d[k]) k++;
-      prefix = prefix.slice(0, k);
-    }
-    const segs = new Map();
-    files.forEach((f, idx) => {
-      const seg = dirs[idx][prefix.length];
-      const full = u.dir ? `${u.dir}/${f}` : f;
-      if (!seg) {
-        moduleOfFile.set(`${u.root}|${full}`, u.id);
-        return;
+    const files = u.files || [];
+    const layerFor = (seg) => {
+      const l = (LAYER_BY_NAME.find(([re]) => re.test(seg.toLowerCase())) || [])[1];
+      return u.fullStack && /^(server|actions?)$/i.test(seg) ? 'domain' : l; // beside the pages, `server/` holds use cases, not the HTTP edge
+    };
+    const own = (list, id) => list.forEach((f) => moduleOfFile.set(`${u.root}|${f}`, id));
+    const groupBy = (list, base) => {
+      const here = [];
+      const dirs = new Map();
+      for (const f of list) {
+        const rest = base ? f.slice(base.length + 1) : f;
+        const k = rest.indexOf('/');
+        if (k === -1) here.push(f);
+        else (dirs.get(rest.slice(0, k)) || dirs.set(rest.slice(0, k), []).get(rest.slice(0, k))).push(f);
       }
-      (segs.get(seg) || segs.set(seg, []).get(seg)).push(full);
-    });
-    if (segs.size < 2) {
-      for (const list of segs.values()) for (const f of list) moduleOfFile.set(`${u.root}|${f}`, u.id);
+      return { here, dirs };
+    };
+    // top-level folders: skip single-folder chains and look through source roots
+    const top = new Map(); // path -> files
+    const open = (list, base) => {
+      const { here, dirs } = groupBy(list, base);
+      own(here, u.id);
+      for (const [seg, inside] of dirs) {
+        const path = base ? `${base}/${seg}` : seg;
+        const nested = inside.some((f) => f.slice(path.length + 1).includes('/'));
+        if (nested && (SOURCE_ROOTS.has(seg.toLowerCase()) || (dirs.size === 1 && !here.length))) open(inside, path);
+        else top.set(path, inside);
+      }
+    };
+    open(files, u.dir);
+    if (top.size < 2) {
+      for (const list of top.values()) own(list, u.id);
       continue;
     }
-    const base = [u.dir, ...prefix].filter(Boolean).join('/');
-    for (const [seg, list] of [...segs.entries()].sort()) {
-      const id = `mod:${u.root}/${base ? base + '/' : ''}${seg}`;
-      const layer = (LAYER_BY_NAME.find(([re]) => re.test(seg.toLowerCase())) || [])[1];
-      list.sort();
+    const emit = (path, list, parent, depth) => {
+      const seg = path.split('/').pop();
+      const layer = layerFor(seg) || (parent !== u.id ? B.components.get(parent)?.layer : undefined);
+      const id = `mod:${u.root}/${path}`;
+      const taken = [...top.keys()].filter((p) => p !== path && p.split('/').pop() === seg).length; // src/lib and scripts/lib
       B.comp({
         id,
-        name: seg,
+        name: depth === 1 && taken ? (u.dir ? path.slice(u.dir.length + 1) : path) : seg,
         kind: 'module',
-        parent: u.id,
+        parent,
         root: u.root,
         layer,
         confidence: 'confirmed',
-        evidence: [{ root: u.root, file: list[0], line: 1, extractor: 'scanner:modules' }],
-        properties: { path: `${base ? base + '/' : ''}${seg}`, files: list.length, keyFiles: list.slice(0, 12), layerSource: layer ? 'naming convention (inferred)' : undefined },
+        evidence: [],
+        properties: { path, files: list.length, layerSource: layer ? 'naming convention (inferred)' : undefined },
       });
-      for (const f of list) moduleOfFile.set(`${u.root}|${f}`, id);
-    }
+      own(list, id);
+      if (list.length <= SPLIT_FILES || depth >= SPLIT_DEPTH) return;
+      let base = path;
+      let g = groupBy(list, base);
+      while (g.dirs.size === 1 && !g.here.length) {
+        base = `${base}/${[...g.dirs.keys()][0]}`;
+        g = groupBy(list, base);
+      }
+      const kids = [...g.dirs.entries()].filter(([, l]) => l.length >= CHILD_FILES);
+      if (kids.length + (g.here.length || g.dirs.size > kids.length ? 1 : 0) < 2) return;
+      for (const [k, l] of kids.sort()) emit(`${base}/${k}`, l, id, depth + 1);
+    };
+    for (const [path, list] of [...top.entries()].sort()) emit(path, list.sort(), u.id, 1);
   }
   const nodeOfFile = (root, file) => moduleOfFile.get(`${root}|${file}`) || ownerOf(root, dirOf(file))?.id || null;
 
@@ -323,7 +375,7 @@ export function analyze(inventory, options = {}) {
     if (!u) continue;
     const mount = mounts.find((m) => m.root === r.root && m.target === r.file);
     const path = mount ? (mount.prefix.replace(/\/$/, '') + (r.path === '/' ? '' : r.path)) || '/' : r.path;
-    const entry = { type: r.method === 'RPC' ? 'grpc' : r.method === 'GRAPHQL' ? 'graphql' : 'http', method: r.method, path, framework: r.framework, evidence: mergeEvidence(r.evidence, mount ? mount.evidence : []) };
+    const entry = { type: { RPC: 'grpc', GRAPHQL: 'graphql', PAGE: 'page', ACTION: 'action' }[r.method] || 'http', method: r.method, path, framework: r.framework, evidence: mergeEvidence(r.evidence, mount ? mount.evidence : []), handler: { root: r.root, file: r.file, line: r.evidence[0].line, uses: r.uses } }; // `handler` is for mergeModel only
     for (const id of uniq([u.id, nodeOfFile(r.root, r.file)]).filter(Boolean)) {
       const c = B.components.get(id);
       if (c) (c.interfaces ||= []).push(entry);
@@ -331,16 +383,24 @@ export function analyze(inventory, options = {}) {
   }
 
   // ---------------------------------------------------------- code deps
+  const contains = (outer, inner) => {
+    for (let c = B.components.get(inner); c?.parent; c = B.components.get(c.parent)) if (c.parent === outer) return true;
+    return false;
+  };
   const javaPkgIndex = new Map();
   for (const p of byType('code-package')) {
     const k = `${p.root}|${p.name}`;
     if (!javaPkgIndex.has(k)) javaPkgIndex.set(k, p.file);
   }
+  const sourceSet = new Set(realUnits.flatMap((u) => (u.files || []).map((f) => `${u.root}|${f}`)));
+  const fileImports = new Map(); // root|from|to -> [root, from, to, line], source files only
   for (const im of byType('import')) {
+    if (!sourceSet.has(`${im.root}|${im.file}`)) continue; // tests import everything: they say nothing about the design
     const fromNode = nodeOfFile(im.root, im.file);
     if (!fromNode) continue;
     const fromUnit = ownerOf(im.root, im.dir);
     let toNode = null;
+    let toFile = im.resolved || null;
     if (im.resolved) toNode = nodeOfFile(im.root, im.resolved);
     else if (im.lang === 'js' || im.lang === 'py') {
       const pkg = im.spec.startsWith('@') ? im.spec.split('/').slice(0, 2).join('/') : im.spec.split('/')[0];
@@ -353,18 +413,46 @@ export function analyze(inventory, options = {}) {
         const dir = [t.dir, sub].filter(Boolean).join('/');
         const f = (t.files || []).find((x) => dirOf(x) === dir);
         toNode = f ? nodeOfFile(t.root, f) : t.id;
+        if (t.root === im.root) toFile = f || null;
       }
     } else if (im.lang === 'java' || im.lang === 'cs') {
       const parts = im.spec.split('.');
       for (let k = parts.length; k > 1 && !toNode; k--) {
         const f = javaPkgIndex.get(`${im.root}|${parts.slice(0, k).join('.')}`);
-        if (f) toNode = nodeOfFile(im.root, f);
+        if (f) toNode = nodeOfFile(im.root, (toFile = f));
       }
+    }
+    if (toFile && toFile !== im.file && sourceSet.has(`${im.root}|${toFile}`)) {
+      const k = `${im.root}|${im.file}|${toFile}`;
+      if (!fileImports.has(k)) fileImports.set(k, [im.root, im.file, toFile, im.evidence[0].line]);
     }
     if (!toNode || toNode === fromNode) continue;
     // never connect a module to its own parent unit (that is containment, not dependency)
-    if (B.components.get(fromNode)?.parent === toNode || B.components.get(toNode)?.parent === fromNode) continue;
-    B.rel({ kind: 'code-dependency', from: fromNode, to: toNode, mode: 'sync', confidence: 'confirmed', evidence: im.evidence, labels: ['import'] });
+    if (contains(fromNode, toNode) || contains(toNode, fromNode)) continue;
+    B.rel({ kind: 'code-dependency', from: fromNode, to: toNode, mode: 'sync', confidence: 'confirmed', evidence: im.evidence, labels: ['import'], count: 1 });
+  }
+
+  // ---------------------------------------------------------- key files
+  // The files a reader should open first: where execution enters, then what the rest of the code relies on.
+  const importedBy = new Map();
+  for (const [root, , to] of fileImports.values()) importedBy.set(`${root}|${to}`, (importedBy.get(`${root}|${to}`) || 0) + 1);
+  const routeFiles = new Set(byType('route').filter((x) => x.method !== 'PAGE').map((x) => `${x.root}|${x.file}`));
+  const keyFilesOf = (root, list) =>
+    list
+      .map((file) => ({ file, importedBy: importedBy.get(`${root}|${file}`) || 0, entry: routeFiles.has(`${root}|${file}`) || ENTRY_FILE.test(file) }))
+      .filter((x) => x.importedBy || x.entry || list.length <= KEY_FILES)
+      .sort((x, y) => y.importedBy + (y.entry ? 2 : 0) - (x.importedBy + (x.entry ? 2 : 0)) || x.file.localeCompare(y.file))
+      .slice(0, KEY_FILES)
+      .map((x) => ({ file: x.file, importedBy: x.importedBy, ...(x.entry ? { entry: true } : {}) }));
+  for (const u of realUnits) {
+    const inside = (c) => (u.files || []).filter((f) => f.startsWith(c.properties.path + '/'));
+    if (u.files?.length) B.components.get(u.id).properties.keyFiles = keyFilesOf(u.root, u.files);
+    for (const c of B.components.values()) {
+      if (c.kind !== 'module' || c.root !== u.root || !contains(u.id, c.id)) continue;
+      const list = inside(c);
+      c.properties.keyFiles = keyFilesOf(u.root, list);
+      c.evidence = [{ root: u.root, file: c.properties.keyFiles[0]?.file || list[0], line: 1, extractor: 'scanner:modules' }];
+    }
   }
 
   // -------------------------------------------------- runtime instances
@@ -433,7 +521,7 @@ export function analyze(inventory, options = {}) {
   // .env files inside a unit directory
   for (const d of byType('env-def')) {
     const u = ownerOf(d.root, d.dir);
-    if (u && d.scope === 'dotenv') addEnvDef(u, { name: d.name, endpoint: d.endpoint, hasValue: d.hasValue, evidence: d.evidence[0], via: d.file, conf: 'confirmed' });
+    if (u && d.scope === 'dotenv') addEnvDef(u, { name: d.name, endpoint: d.endpoint, hasValue: d.hasValue, evidence: d.evidence[0], via: d.file, conf: 'confirmed', local: d.local });
   }
 
   // Dockerfile without an orchestrator → image component
@@ -599,6 +687,15 @@ export function analyze(inventory, options = {}) {
     return id;
   };
 
+  /** A data store outside the repository. A host read from an uncommitted .env file is private: it is never named. */
+  const managedStore = (root, hostName, tech, kind, ep) => {
+    const provider = STORE_HOSTS.find(([re]) => re.test(hostName))?.[1];
+    const name = provider ? `${tech} (${provider})` : ep.local ? `${tech} (managed)` : hostName;
+    const id = `${kind}:${root}/managed/${slug(name)}`;
+    B.comp({ id, name, kind, root, confidence: 'confirmed', tech: [tech], evidence: [ep.evidence], properties: { engine: tech, managed: true, exitPoint: true, ...(provider ? { provider } : {}) } });
+    return id;
+  };
+
   // ---------------------------------------------------------- runtime relations per unit
   for (const u of realUnits) {
     const uf = factsOf.get(u);
@@ -638,7 +735,7 @@ export function analyze(inventory, options = {}) {
         if (!r || r.local || r.unknownInternal) continue;
         usedDefs.add(ep.name);
         let target = r.id;
-        if (r.external) target = extComp(r.host, [ep.evidence], 'confirmed');
+        if (r.external) target = managedStore(u.root, r.host, tech, use.kind, ep);
         const strong = ep.read || ep.config || ep.literal;
         const conf = minConf(strong ? 'confirmed' : 'inferred', ep.conf, r.conf || 'confirmed');
         B.rel({
@@ -697,12 +794,12 @@ export function analyze(inventory, options = {}) {
         const want = normPath(f.path);
         const hits = [];
         for (const o of realUnits) {
-          if (o === u) continue;
           const c = B.components.get(o.id);
-          const match = (c.interfaces || []).find((i) => normPath(i.path) === want || want.endsWith(normPath(i.path)) && normPath(i.path) !== '/');
+          const match = (c.interfaces || []).filter((i) => i.type !== 'action').find((i) => normPath(i.path) === want || want.endsWith(normPath(i.path)) && normPath(i.path) !== '/');
           if (match) hits.push({ o, match });
         }
         const exact = hits.filter((h) => normPath(h.match.path) === want);
+        if ((exact.length ? exact : hits).some((h) => h.o === u)) continue; // the unit calls its own server: internal, not a relation
         for (const h of exact.length ? exact : hits)
           targets.push({ id: h.o.id, conf: 'inferred', ev: h.match.evidence, label: f.path, rationale: `Relative URL "${f.path}" ${normPath(h.match.path) === want ? 'matches' : 'ends with'} route ${h.match.method} ${h.match.path} of ${h.o.displayName}; the same-origin routing (proxy/static hosting) was not verified.` });
         if (!hits.length) B.unknown(`${u.displayName} → ${f.path}`, 'Relative URL; no route in the repository matches it.', f.evidence, [u.id]);
@@ -823,8 +920,19 @@ export function analyze(inventory, options = {}) {
     const ents = factsOf.get(u).filter((f) => f.type === 'entity');
     if (!ents.length) continue;
     const list = uniqByName(ents).map((f) => ({ name: f.name, tech: f.tech, style: f.style, evidence: f.evidence.slice(0, 1) }));
+    const named = new Map(ents.flatMap((f) => [[f.name.toLowerCase(), f.name], ...(f.symbol ? [[`$${f.symbol}`, f.name]] : [])]));
+    const canonical = new Map(list.map((e) => [e.name.toLowerCase(), e]));
+    for (const ref of factsOf.get(u).filter((f) => f.type === 'entity-ref')) {
+      const from = canonical.get(ref.from.toLowerCase());
+      const to = canonical.get(String((ref.toSymbol ? named.get(`$${ref.toSymbol}`) : named.get(ref.to.toLowerCase())) || '').toLowerCase());
+      if (!from || !to) continue;
+      const refs = (from.references ||= []);
+      const same = (x) => x.to === to.name && snake(x.field) === snake(ref.field);
+      if (!refs.some(same)) refs.push({ to: to.name, ...(ref.field ? { field: ref.field } : {}), evidence: ref.evidence.slice(0, 1) });
+    }
+    for (const e of list) e.references?.sort((a, b) => a.to.localeCompare(b.to) || String(a.field).localeCompare(String(b.field)));
     B.components.get(u.id).entities = list;
-    const own = new Set([u.id, ...[...B.components.values()].filter((c) => c.parent === u.id).map((c) => c.id)]);
+    const own = new Set([u.id, ...[...B.components.values()].filter((c) => contains(u.id, c.id)).map((c) => c.id)]);
     const stores = uniq([...B.relations.values()].filter((r) => r.kind === 'runtime-call' && own.has(r.from) && B.components.get(r.to)?.kind === 'database').map((r) => r.to));
     const byTech = (want) => stores.filter((id) => techOf(id).some((t) => (want === 'MongoDB') === /mongo/i.test(t)));
     for (const group of [list.filter((e) => e.tech === 'MongoDB'), list.filter((e) => e.tech !== 'MongoDB')]) {
@@ -837,11 +945,24 @@ export function analyze(inventory, options = {}) {
     }
   }
 
+  // ---------------------------------------------------------- environment variables
+  // Where the code reads each one, and which files of the repository set it (names only, never values).
+  for (const u of realUnits) {
+    const vars = new Map();
+    const at = (name) => vars.get(name) || vars.set(name, { name, reads: [], setIn: [] }).get(name);
+    for (const f of factsOf.get(u)) if (f.type === 'env-read' && f.name !== 'NODE_ENV') at(f.name).reads.push(...f.evidence);
+    for (const d of envDefsOf.get(u)) if (vars.has(d.name)) at(d.name).setIn.push(d.via);
+    if (!vars.size) continue;
+    B.components.get(u.id).env = [...vars.values()]
+      .map((v) => ({ name: v.name, reads: capEvidence(mergeEvidence(v.reads)).evidence, setIn: uniq(v.setIn).sort() }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   // ---------------------------------------------------------- entry & exit points
   for (const c of B.components.values()) {
     if (c.kind === 'gateway') c.properties.entryPoint = true;
     if (c.kind === 'frontend') c.properties.entryPoint = true;
-    if ((c.kind === 'service' || c.kind === 'application') && c.properties.exposedPorts) c.properties.entryPoint = true;
+    if ((c.kind === 'service' || c.kind === 'application') && (c.properties.exposedPorts || c.properties.fullStack)) c.properties.entryPoint = true;
     if (c.kind === 'function' && (c.interfaces || []).length) c.properties.entryPoint = true;
     if (c.kind === 'external-api') c.properties.exitPoint = true;
   }
@@ -914,8 +1035,15 @@ export function analyze(inventory, options = {}) {
     limitations: uniq(B.limitations),
     stats: { files: inventory.stats.files, byLang: inventory.stats.byLang, facts: facts.length },
     parseErrors: inventory.errors,
+    // Source files and the imports between them. `mergeModel` uses it to measure the analyst's areas; it never reaches model.json.
+    codeIndex: {
+      files: Object.fromEntries(inventory.roots.map((x) => [x.id, [...sourceSet].filter((k) => k.startsWith(`${x.id}|`)).map((k) => k.slice(x.id.length + 1)).sort()])),
+      imports: [...fileImports.values()].sort((a, b) => `${a[0]}|${a[1]}|${a[2]}`.localeCompare(`${b[0]}|${b[1]}|${b[2]}`)),
+    },
   };
 }
+
+const snake = (s) => String(s || '').replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
 
 function uniqByName(list) {
   const seen = new Map();
@@ -936,7 +1064,7 @@ function finalizeEvidence(x) {
 function dedupeInterfaces(list) {
   const seen = new Map();
   for (const i of list) {
-    const k = `${i.method} ${i.path}`;
+    const k = `${i.method} ${i.path}${i.type === 'action' ? ` ${i.evidence[0]?.file}` : ''}`;
     if (!seen.has(k)) seen.set(k, { ...i, evidence: capEvidence(i.evidence).evidence });
   }
   return [...seen.values()].sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));

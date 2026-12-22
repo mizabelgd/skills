@@ -13,6 +13,8 @@ const TEXT_LANGS = new Set([...CODE_LANGS, 'yaml', 'json', 'toml', 'hcl', 'props
 const SECRET_FILES = /(^|\/)(\.npmrc|\.pypirc|\.netrc|\.dockercfg|credentials|[^/]+\.(ini|cfg|pem|key|p12|pfx)|id_(rsa|dsa|ecdsa|ed25519))$/;
 const SKIP_FILES = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|composer\.lock|Gemfile\.lock|poetry\.lock|Cargo\.lock|go\.sum)$|\.min\.(js|css)$/;
 const PER_FILE = 10;
+const SAMPLE_FILE = /(^|\/)[^/]*\.?env[^/]*\.(example|sample|template|dist)$|\.(example|sample|template|dist)(\.[a-z]+)?$/i;
+const TEST_FILE = /(\.|_)(test|spec)\.[a-z]+$|(^|\/)test_[^/]*\.py$|_test\.go$|Tests?\.(cs|java|kt)$/;
 
 // Keys whose names contain "token", "secret"… but hold no secret value.
 const NOT_A_SECRET = /(ttl|expir\w*|timeout|lifetime|length|size|count|limit|url|uri|endpoint|host|port|path|file|dir|name|ref|field|header|type|policy|enabled|required|algorithm|alg|prefix|suffix|format|version|_?id|key_?id|label|description|rotation|provider|store|mount)$/i;
@@ -28,7 +30,7 @@ export default {
     const isCompose = ctx.lang === 'yaml' && COMPOSE.test(ctx.rel);
     const blocks = isCompose ? composeBlocks(ctx.lines) : null;
     const serviceAt = (i) => (blocks ? [...blocks].find(([, b]) => i >= b.start && i < b.end)?.[0] : undefined);
-    secrets(ctx, out, serviceAt);
+    if (!ctx.local) secrets(ctx, out, serviceAt); // a gitignored .env is where local secrets belong
     if (ctx.lang === 'docker') dockerfile(ctx, out);
     else if (isCompose) compose(ctx, out, blocks);
     else if (ctx.lang === 'yaml' && /^\s*kind\s*:/m.test(ctx.text) && !ctx.text.includes('{{')) kubernetes(ctx, out);
@@ -46,6 +48,7 @@ const placeholder = (v) => {
 /** One finding per line at most; known credential formats win over generic literals. */
 function secrets(ctx, out, serviceAt) {
   let found = 0;
+  const sample = SAMPLE_FILE.test(ctx.rel) || TEST_FILE.test(ctx.rel); // literals there are fixtures; real credential formats still count
   const code = CODE_LANGS.has(ctx.lang) || ctx.lang === 'hcl';
   for (let i = 0; i < ctx.lines.length && found < PER_FILE; i++) {
     const raw = ctx.lines[i];
@@ -57,6 +60,7 @@ function secrets(ctx, out, serviceAt) {
       found++;
       continue;
     }
+    if (sample) continue;
     const line = ctx.code[i] || '';
     const u = line.match(URL_CREDENTIALS);
     if (u && !placeholder(u[3]) && u[3] !== u[2]) {
@@ -65,7 +69,7 @@ function secrets(ctx, out, serviceAt) {
       continue;
     }
     const kv = code ? codeAssignment(line) : configAssignment(line, ctx.lang);
-    if (kv && isSecretKey(kv.key) && !NOT_A_SECRET.test(kv.key) && !placeholder(kv.value)) {
+    if (kv && isSecretKey(kv.key) && !/pass(?!word|wd|phrase|code|_|-|[A-Z]|$)/.test(kv.key) && !NOT_A_SECRET.test(kv.key) && !placeholder(kv.value)) {
       out.push(risk(ctx, 'SEC-SECRET-LITERAL', i, `\`${kv.key}\` is set to a literal value.`, serviceAt(i)));
       found++;
     }
@@ -86,6 +90,7 @@ function describeToken(src) {
 function codeAssignment(line) {
   const m = line.match(/["']?([A-Za-z_][\w.-]*)["']?\s*(?::|=|:=|=>)\s*(["'`])([^"'`]*)\2/);
   if (!m || /\$\{|\+\s*$/.test(m[3])) return null;
+  if (/\s/.test(m[3].trim())) return null; // a sentence: a label or an error message, not a credential
   return { key: m[1].split('.').pop(), value: m[3] };
 }
 

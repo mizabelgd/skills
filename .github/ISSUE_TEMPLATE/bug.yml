@@ -22,7 +22,7 @@ body:
     attributes:
       label: Version or commit
       description: The plugin version, the CLI version (`node scripts/archimaps.mjs --help` for Archimaps), or the commit SHA you installed from. Many bugs are already fixed on `main`.
-      placeholder: 0.1.0, or 4588b32
+      placeholder: 0.2.0, or 4588b32
     validations:
       required: true
   - type: input

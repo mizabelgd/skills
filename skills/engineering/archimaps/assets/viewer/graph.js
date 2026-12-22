@@ -162,7 +162,7 @@
       const out = [];
       for (const id of descendants(unitId)) {
         for (const i of (comps.get(id) || {}).interfaces || []) {
-          const k = `${(i.method || i.type || '').toUpperCase()} ${i.path}`;
+          const k = `${(i.method || i.type || '').toUpperCase()} ${i.path}${i.type === 'action' && i.evidence && i.evidence[0] ? ' ' + i.evidence[0].file : ''}`;
           if (seen.has(k)) continue;
           seen.add(k);
           out.push(i);
@@ -230,7 +230,27 @@
         if (d >= depthBest) { depthBest = d; handler = e; handlerOwner = o; }
       });
       const effects = [];
-      if (handler) {
+      // Known file by file: which files the handler reaches through imports. More precise than whole modules.
+      const trace = handler && iface.trace;
+      const hops = (trace && trace.hops) || [];
+      if (trace) {
+        const reached = new Set(trace.files);
+        const chain = (to) => {
+          const prev = new Map([[handlerOwner && handlerOwner.id, null]]);
+          for (const id of prev.keys()) for (const h of hops) if (h.from === id && !prev.has(h.to)) prev.set(h.to, id);
+          const out = [];
+          for (let id = to; id && prev.has(id) && prev.get(id) !== null; id = prev.get(id)) out.unshift(id);
+          return out;
+        };
+        for (const r of model.relations) {
+          if (!RUNTIME.includes(r.kind) || !mine.has(r.from) || mine.has(r.to)) continue;
+          const here = (r.evidence || []).filter((e) => (e.root || firstRoot) === (handler.root || firstRoot) && reached.has(e.file));
+          const e = here.find((x) => x.file === handler.file) || here[0];
+          if (!e) continue;
+          const o = ownerOf(e.root, e.file);
+          effects.push({ relation: r, target: comps.get(lift(r.to)), owner: o, evidence: e, ...(e.file === handler.file ? { basis: 'same-file', via: [] } : !o || (handlerOwner && o.id === handlerOwner.id) ? { basis: 'same-module', via: [] } : { basis: 'imports', via: chain(o.id) }) });
+        }
+      } else if (handler) {
         // modules reachable from the handler's module through imports (within the unit, depth ≤ 3)
         const reach = new Map();
         if (handlerOwner && handlerOwner.kind === 'module') {
@@ -259,7 +279,7 @@
           if (hit) effects.push({ relation: r, target: comps.get(lift(r.to)), ...hit });
         }
       }
-      return { unit, endpoint: iface, method, callers, handler, handlerOwner, effects, attribution: handlerOwner && handlerOwner.kind === 'module' ? 'module' : 'none' };
+      return { unit, endpoint: iface, method, callers, handler, handlerOwner, hops, effects, attribution: trace ? 'file' : handlerOwner && handlerOwner.kind === 'module' ? 'module' : 'none' };
     }
 
     return { comps, relById, descendants, lift, neighbours, paths, ownerOf, interfacesOf, endpoint };

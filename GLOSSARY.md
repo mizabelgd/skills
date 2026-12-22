@@ -73,12 +73,36 @@ A result of `query path A B`: a chain of runtime **Relations** from A to B, chec
 _Avoid_: flow, trace
 
 **Endpoint**:
-An interface a **Unit** exposes (`POST /api/orders`), with the **Evidence** of where it is handled. `query endpoint` and the **Map** answer who calls it, matched on recorded request paths, and what it triggers, which is always `inferred` from the handler's file and the modules it imports.
+An interface a **Unit** exposes (`POST /api/orders`), with the **Evidence** of where it is handled. `query endpoint` and the **Map** answer who calls it, matched on recorded request paths, and what it triggers, which is always `inferred` from the files the handler's imports reach. The **Map** lists endpoints, pages and Server Actions as *requests*.
 _Avoid_: route (a route is what a gateway forwards), handler (the code behind it)
 
 **Walkthrough**:
-The **Map**'s step-by-step view of a **Flow**, a **Path** or the requests to an **Endpoint**: the current step is highlighted on the **Perspective** or in a sequence diagram, with its **Evidence**.
+The **Map**'s step-by-step view of a **Flow**, a **Path** or the requests to an **Endpoint**: the current step is highlighted in a sequence diagram or on the **Perspective**, with its **Evidence**.
 _Avoid_: tour, trace, playback
+
+**Use case**:
+What the code does when something happens ("Borrow a tool"): ordered steps chosen by the **Analyst**, each at the file and line where it happens. It runs inside **Units**, across modules.
+_Avoid_: flow (a flow orders **Relations** between **Components**), call graph, scenario
+
+**Area**:
+A business area: files that serve one part of the product, grouped by the **Analyst** across folders. Which files, and the imports between areas, are read from the code.
+_Avoid_: domain, feature, module (a module is a folder)
+
+**Rule**:
+Something the code enforces and a developer could break, such as a limit or an order of checks, with its **Evidence**.
+_Avoid_: forbid rule (a relation the team forbids), policy
+
+**Caution**:
+What bites someone who changes a **Component**: a hidden coupling, an uncovered race.
+_Avoid_: warning (validation prints those), risk (a **Risk** is a problem with a **Severity**)
+
+**Lifecycle**:
+The states of an entity and what moves it between them.
+_Avoid_: state machine, workflow
+
+**Guide**:
+The part of the **Model** that says how to read the repository: overview, concepts, decisions, where to change what, what to read first. The **Map** opens it beside the diagram.
+_Avoid_: tour, docs, README
 
 **Unknown**:
 A question the analysis could not answer, recorded with the **Evidence** that raised it.
@@ -89,7 +113,7 @@ _Avoid_: gap, TODO, error
 _Avoid_: raw model, draft
 
 **Overlay**:
-`.archimaps/analysis.json`: what the **Analyst** adds or corrects (responsibilities, missed items, flows, suppressions, unknowns). It never edits the **Base model** directly.
+`.archimaps/analysis.json`: what the **Analyst** adds or corrects (guide, areas, rules, use cases, lifecycles, responsibilities, missed items, flows, suppressions, unknowns). It never edits the **Base model** directly.
 _Avoid_: patch, annotations file
 
 **Analyst**:
@@ -164,6 +188,7 @@ _Avoid_: ignored, waived, suppressed (only the **Analyst** suppresses, and only 
 
 - **"Dependency"** can mean a `code-dependency` **Relation**, a library in a manifest, or what `query dependencies` returns, which covers runtime relations by default. Resolved: in prose, say "imports" for code, "library" for manifests, and "runtime dependency" for calls and messages.
 - **"Flow"** vs **"Path"**. Resolved: a flow is named and stored by the **Analyst** or scanner, while a path is computed on demand by a query.
+- **"Flow"** vs **"Use case"**. Resolved: a flow connects components (service to topic to service); a use case follows the code inside them, line by line.
 - **"Map"** sometimes means the whole output. Resolved: the **Map** is `index.html` only. Use **Model** for the data and **Overview** for `architecture.md`.
 - **"Risk"** vs **"Unknown"** vs **"Forbid rule"**. Resolved: an **Unknown** is a gap in what the analysis knows; a **Risk** is a problem in the system that the **Evidence** shows; a broken **Forbid rule** is a relation the team itself ruled out. A broken rule is not a **Risk** unless the catalog also has it.
 - **"Declared"** vs **"discovered"**. Resolved: `declared` is a **Confidence** reserved for human **Declarations**. The **Analyst** never uses it.

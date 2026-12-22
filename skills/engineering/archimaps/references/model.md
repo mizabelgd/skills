@@ -11,6 +11,9 @@
 | `components[]` | Things: units, modules, stores, topics, external APIs, containers, environments… |
 | `relations[]` | Directed edges between components, each with a kind, a confidence and evidence. |
 | `flows[]` | Named, ordered sequences of relation ids. |
+| `guide` | How to read this repository: `overview`, `perspectives`, `concepts[]`, `decisions[]`, `changes[]`, `readFirst[]`. See [Implementation level](#implementation-level). |
+| `useCases[]` | What the code does when something happens, step by step, each step at a file:line. |
+| `lifecycles[]` | The states of an entity and what moves it between them. |
 | `unknowns[]` | Questions the analysis could not answer, with the evidence that raised them. |
 | `risks[]` | Engineering risks (security, architecture, reliability, operations, maintainability), worst first, each with a severity and its evidence. See [Risks](#risks). |
 | `limitations[]` | What the analysis could not cover (missing manifests, unsupported languages, dynamic behaviour). |
@@ -38,21 +41,27 @@
   "interfaces": [{ "type": "http", "method": "POST", "path": "/api/orders", "evidence": [ … ] }],
   "dependencies": [{ "name": "kafkajs", "version": "^2.2.4", "category": "messaging", "tech": "Kafka", "evidence": { … } }],
   "entities": [{ "name": "orders", "tech": "SQL", "style": "table", "evidence": [ … ] }],
-  "properties": { "path": "services/orders", "classification": "Classified as service: depends on server framework Express.", "entryPoint": true }
+  "properties": { "path": "services/orders", "classification": "Classified as service: depends on server framework Express.", "entryPoint": true,
+    "keyFiles": [{ "file": "services/orders/src/db.js", "importedBy": 3 }] },
+  "rules": [{ "text": "…", "evidence": [ … ] }],
+  "cautions": [{ "text": "…", "evidence": [ … ] }],
+  "env": [{ "name": "DATABASE_URL", "purpose": "…", "ifMissing": "…", "setIn": ["compose service orders"], "reads": [ … ] }]
 }
 ```
 
 **Kinds:**
 - `system`, `repo`
-- `application`, `service`, `frontend`, `library`, `module`
+- `application`, `service`, `frontend`, `library`, `module`, `area`
 - `database`, `cache`, `queue`, `topic`, `storage`
 - `external-api`, `gateway`
 - `container`, `cluster`, `function`, `job`, `environment`, `pipeline`
 - `unknown`
 
-`entities` lists the tables, ORM models and collections a unit declares (SQL migrations, Prisma, Django, SQLAlchemy, TypeORM, Sequelize, Mongoose, Drizzle, JPA, EF Core, GORM, ActiveRecord, Laravel). They are also copied onto a data store when the unit has exactly one link to a store of that kind; `properties.entitiesSource` then says so (`inferred: …`).
+`entities` lists the tables, ORM models and collections a unit declares (SQL migrations, Prisma, Django, SQLAlchemy, TypeORM, Sequelize, Mongoose, Drizzle, JPA, EF Core, GORM, ActiveRecord, Laravel). `references[]` holds the foreign keys (`{ to, field?, evidence }`), from SQL, Prisma, Drizzle, SQLAlchemy and Django. Entities are also copied onto a data store when the unit has exactly one link to a store of that kind; `properties.entitiesSource` then says so (`inferred: …`).
 
-`parent` expresses containment: a module inside its unit, a topic inside its broker, a container inside its environment. It is never used to express communication.
+`interfaces[].type` is `http`, `grpc`, `graphql`…, `page` (a page of a web framework) or `action` (a Server Action). `interfaces[].trace` is written by the scanner, not the analyst: `hops[]` (`from`, `to`, `files`, `evidence`) are the modules the handler reaches through the imports it uses, and `files` all the files reached. It is inferred: it says who can take part, not the order of calls. On a `code-dependency`, `count` is the number of import statements.
+
+`parent` expresses containment: a module inside its unit or inside a larger module, an area inside its unit, a topic inside its broker, a container inside its environment. It is never used to express communication.
 
 **Id prefixes** are stable across runs:
 
@@ -60,6 +69,7 @@
 |---|---|
 | `app:` | units |
 | `mod:` | modules |
+| `area:` | business areas |
 | `ctr:` | compose containers |
 | `wl:` | Kubernetes workloads |
 | `tf:` | Terraform resources |
@@ -69,6 +79,22 @@
 | `env:` | environments |
 | `ci:` | pipelines |
 | `unresolved:` | targets that could not be determined |
+
+## Implementation level
+
+What the analyst explains about the code beyond boxes and arrows. The formats, with examples, are in `references/analyst-guide.md`.
+
+- **Area** (`kind: "area"`): files that serve one part of the product, across folders. The grouping is the analyst's (`inferred`); `properties.members` and the imports between areas are read from the code. A file belongs to one area.
+- **Rules and cautions** (on any component): what the code enforces, and what bites someone who changes it.
+- **Use case** (`usecase:…`): `trigger`, `description` and ordered `steps[]` of `{ title, detail?, component?, evidence }`. A step's component comes from its file. A use case is a reading path chosen by the analyst, not a call graph.
+- **Lifecycle** (`lifecycle:…`): `states[]` (the first is the initial one) and `transitions[]` of `{ from, to, trigger?, evidence }`.
+- **Guide**: every concept, decision, change and reading entry has evidence. `overview` and `perspectives` are prose.
+
+`build` prints `explained`: how many units and modules have responsibilities, and which parts of the guide are `missing`.
+
+Evidence can have an `endLine`: the map then shows and highlights the whole range (up to 40 lines).
+
+In a `.env` file, evidence keeps the variable's name only, never its value. A managed data store whose host comes from an uncommitted `.env` is named after its provider or engine, not its host.
 
 ## Relations
 
@@ -118,6 +144,10 @@
 | P1 | Parents must exist and be acyclic. |
 | D1 | Duplicate ids are rejected. |
 | F1 | Flow steps must be existing relations. A flow's confidence is capped by its weakest step. |
+| G1 | A rule, caution, concept, decision, change or reading entry needs text and valid evidence. Otherwise it is rejected. |
+| U1 | A use-case step without valid evidence is dropped, and the use case is capped at `inferred`. With fewer than two steps left, it is rejected. |
+| A1 | A business area must match at least one source file. Otherwise it is rejected; a pattern that matches nothing gives a warning. |
+| L1 | A transition needs evidence and two listed states. A lifecycle with none left is rejected. |
 | K1 | A risk needs a title and one of the four severities. Otherwise it is rejected. |
 | K2 | A scanner or analyst risk needs at least one valid evidence entry, or it is rejected. Component ids that do not exist are dropped from it (with a warning). |
 
@@ -281,7 +311,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - name: Fetch Archimaps (outside the workspace, so it is not scanned)
-        run: git clone --depth 1 --branch v0.1.0 https://github.com/mizabelgd/skills "$RUNNER_TEMP/skills"
+        run: git clone --depth 1 --branch v0.2.0 https://github.com/mizabelgd/skills "$RUNNER_TEMP/skills"
       - name: Is the committed map current?
         run: node "$RUNNER_TEMP/skills/skills/engineering/archimaps/scripts/archimaps.mjs" status
       - name: Architecture rules and risks
@@ -295,7 +325,7 @@ Without `config.json` rules, the last step still gates on risks. Drop `--fail-on
 | File | Commit? | Owner |
 |---|---|---|
 | `model.json` | yes (deterministic ordering, diff-friendly) | generated |
-| `architecture.md` | yes (≈ 1–2k tokens, deterministic; point agents at it from `AGENTS.md`/`CLAUDE.md`) | generated |
+| `architecture.md` | yes (≈ 2–5k tokens, deterministic; point agents at it from `AGENTS.md`/`CLAUDE.md`) | generated |
 | `index.html` | usually not: ≈ 2.5 MB, rewritten on every build. Regenerate it with `build --render-only`, or publish it as a CI artifact | generated |
 | `analysis.json` | yes | analyst (Claude) |
 | `config.json` | yes | humans |

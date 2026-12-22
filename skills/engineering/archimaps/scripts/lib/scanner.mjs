@@ -3,9 +3,10 @@
 // It makes no architectural judgement; that is the Analyzer's job.
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { walk } from './walk.mjs';
 import { CODE_LANGS, langOf, stripComments } from './source.mjs';
-import { redact } from './redact.mjs';
+import { redactLine } from './redact.mjs';
 import { dirOf, sha1, toPosix } from './util.mjs';
 import manifests from './detectors/manifests.mjs';
 import routes from './detectors/routes.mjs';
@@ -22,8 +23,15 @@ export const INVENTORY_VERSION = 1;
 
 export function makeEvidence(rootId, rel, lines, i, extractor) {
   const idx = Math.max(0, Math.min(i, lines.length - 1));
-  const snippet = redact((lines[idx] || '').trim()).slice(0, 200);
+  const snippet = redactLine(rel, lines[idx]).slice(0, 200);
   return { root: rootId, file: rel, line: idx + 1, snippet, extractor: `scanner:${extractor}` };
+}
+
+/** Ignored files that git tracks anyway (added by force, or before the ignore rule): those are committed. */
+function trackedAmong(rootAbs, rels) {
+  if (!rels.length) return new Set();
+  const r = spawnSync('git', ['-C', rootAbs, 'ls-files', '-z', '--', ...rels], { encoding: 'utf8' });
+  return new Set(r.status === 0 ? r.stdout.split('\0').filter(Boolean) : []);
 }
 
 /** Assign short unique ids to roots (basename, de-duplicated). */
@@ -66,6 +74,7 @@ export function scan(rootPaths, opts) {
     inventory.skipped.large.push(...skipped.large.map((f) => `${rootId}/${f}`));
     inventory.skipped.testDirs.push(...skipped.testDirs.map((f) => `${rootId}/${f}`));
     const fileSet = new Set(files.map((f) => f.rel));
+    const tracked = trackedAmong(abs, files.filter((f) => f.gitignored).map((f) => f.rel));
     for (const f of files) {
       const lang = langOf(f.rel);
       const active = detectors.filter((d) => d.match(f.rel, lang));
@@ -94,6 +103,7 @@ export function scan(rootPaths, opts) {
         lines,
         code,
         fileSet,
+        local: Boolean(f.gitignored) && !tracked.has(f.rel), // on this machine only: never committed
         ev: (i, extractor) => makeEvidence(rootId, f.rel, lines, i, extractor),
       };
       for (const d of active) {

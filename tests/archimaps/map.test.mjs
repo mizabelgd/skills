@@ -71,12 +71,14 @@ test('endpoint: callers matched by request path, through the gateway; effects fr
   assert.equal(one.handler.file, 'services/orders/src/routes/orders.js');
   const effects = one.effects.map((e) => `${e.target.name}:${e.basis}`);
   assert.ok(effects.includes('orders-db:imports'), effects.join(', '));
-  assert.ok(effects.includes('order.created:imports'), effects.join(', '));
+  // negative: only the POST handler of the same file uses the publisher
+  assert.ok(!effects.some((e) => e.startsWith('order.created')), effects.join(', '));
 
   // negative: notifications calls /api/orders/:id, which is neither /api/orders nor a prefix of it
   const list2 = cliJson(root, 'query', 'endpoint', 'orders', 'POST /api/orders', '--full');
   assert.ok(!list2.callers.some((c) => c.caller.name === 'notifications'), list2.callers.map((c) => c.caller.name).join(', '));
   assert.ok(list2.callers.some((c) => c.caller.name === 'web' && c.via?.name === 'gateway'));
+  assert.ok(list2.effects.some((e) => e.target.name === 'order.created' && e.basis === 'imports'));
   // negative: web only calls /api/orders, so it never reaches a payments endpoint through the gateway
   const pay = cliJson(root, 'query', 'endpoint', 'payments', '/api/payments/{payment_id}', '--full');
   assert.ok(!pay.callers.some((c) => c.caller.name === 'web'), pay.callers.map((c) => c.caller.name).join(', '));

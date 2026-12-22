@@ -41,3 +41,12 @@ export function redact(text) {
 export function isSecretKey(name) {
   return SECRET_KEY.test(name || '');
 }
+
+const DOTENV = /(^|\/)\.env(\.[\w.-]+)?$/;
+const DOTENV_SAMPLE = /\.(example|sample|template|dist|defaults?)$/;
+/** One line of a file, safe to store. In a real .env file only the name is evidence: the value may be private even when it is not a secret. */
+export function redactLine(file, line) {
+  const text = String(line || '').trim();
+  const m = DOTENV.test(file) && !DOTENV_SAMPLE.test(file) && text.match(/^((?:export\s+)?[A-Za-z_]\w*\s*=)\s*\S/);
+  return m ? `${m[1]}<value not shown>` : redact(text);
+}

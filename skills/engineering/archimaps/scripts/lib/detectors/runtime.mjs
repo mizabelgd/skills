@@ -120,7 +120,7 @@ function dotenv(ctx) {
     if (!m) return;
     const raw = m[2].trim().replace(/^['"]|['"]$/g, '');
     const ep = raw && !isSecretKey(m[1]) ? parseEndpoint(raw) : raw ? parseEndpoint(raw) : null;
-    out.push({ type: 'env-def', scope: 'dotenv', file: ctx.rel, dir: ctx.dir, name: m[1], hasValue: raw.length > 0, endpoint: ep, evidence: [ctx.ev(i, 'runtime:dotenv')] });
+    out.push({ type: 'env-def', scope: 'dotenv', file: ctx.rel, dir: ctx.dir, name: m[1], hasValue: raw.length > 0, endpoint: ep, ...(ctx.local ? { local: true } : {}), evidence: [ctx.ev(i, 'runtime:dotenv')] });
   });
   return out;
 }

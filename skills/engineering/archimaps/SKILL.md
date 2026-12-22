@@ -1,13 +1,17 @@
 ---
 name: archimaps
-description: Discover a repository's real architecture and render it as interactive, evidence-backed maps (System Map, Service Map, Data Flow, Infrastructure Map). Use when the user asks to map, visualize, diagram or understand a project's architecture; how services communicate; the data flow; the infrastructure; which components depend on a service; who calls an endpoint and what it triggers; what a change or pull request affects; which component owns a file; what is risky or bad practice in the code and architecture (security, coupling, reliability), by severity; to export architecture diagrams (Mermaid, C4/Structurizr); to check architecture drift or rules in CI; or to update the architecture map after changes. Works in any language and also answers in Portuguese ("gere o Archimaps", "mapa de infraestrutura", "quem depende deste serviço", "o que esta mudança afeta", "tem algum risco de segurança?").
+description: Explain how a repository is built, from architecture to implementation, as interactive, evidence-backed maps (System Map, Service Map, Data Flow, Infrastructure Map) and a guide. Use when the user asks to map, diagram, understand or onboard onto a codebase; what the code does step by step in a use case; where a business rule lives or where to change something; how services communicate; the data flow or data model; the infrastructure; which components depend on a service; who calls an endpoint and what it triggers; what a change or pull request affects; which component owns a file; what is risky or bad practice, by severity; to export architecture diagrams (Mermaid, C4/Structurizr); to check architecture drift or rules in CI; or to update the architecture map after changes. Works in any language and also answers in Portuguese ("gere o Archimaps", "me explica esse projeto", "onde fica essa regra?", "quem depende deste serviço", "o que esta mudança afeta").
 argument-hint: "[generate | update | system | service <name> | dataflow | infra | impact | ask <question>] [paths...]"
 allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/scripts/archimaps.mjs" *), Read, Grep, Glob, Write, Edit, Agent
 ---
 
 # Archimaps
 
-Archimaps turns a repository into an **evidence-backed architecture model** (`.archimaps/model.json`), a **short overview** (`.archimaps/architecture.md`) and an **interactive offline map** (`.archimaps/index.html`) with four perspectives: System Map, Service Map, Data Flow and Infrastructure Map.
+Archimaps turns a repository into an **evidence-backed architecture model** (`.archimaps/model.json`), an **overview** (`.archimaps/architecture.md`) and an **interactive offline map** (`.archimaps/index.html`) with four perspectives: System Map, Service Map, Data Flow and Infrastructure Map.
+
+The result should read as if the tech lead of this repository, who is also its architect, had drawn it for the team. A developer who has never seen the code should learn what it does, how it is organised and why, which rules it holds, what runs when a user does something, and where to change what. The scope is **this repository**: outside systems appear only at its border, at the line of code that reaches them.
+
+The scanner finds the structure. The meaning comes from the **semantic pass**, so a map without it is only half the result.
 
 It is a discovery tool, not a diagram generator. **Never invent** components, dependencies or relations. Everything on the map must cite a file and line, or be explicitly marked `inferred` (with a written rationale) or `unverified`.
 
@@ -32,7 +36,7 @@ The point of the model is that you answer from it instead of re-reading the code
 
 - **Never `Read` `.archimaps/model.json`, `.archimaps/index.html` or `.archimaps/cache/*`.** The model grows to megabytes on real systems and the map is ~2.5 MB. Use `query`.
 - **Prefer text output.** `query … --json` is several times larger. If you need JSON, add `--fields id,name,kind,confidence`.
-- **Start from `.archimaps/architecture.md`** when it exists (≈ 1–2k tokens): units, stores, communication, flows and open questions. Use `query` for details.
+- **Start from `.archimaps/architecture.md`** when it exists (≈ 2–5k tokens): what the system is, concepts, modules, business rules, use cases, where to change what, stores, communication and open questions. Use `query` for details.
 - If a query prints `⚠ … changed since the model was built`, run `archimaps run` before trusting the answer.
 - When an existing `.archimaps/` may be old (a new session, a fresh checkout), run `archimaps status` first. If it says `outdated`, follow **Update** before answering.
 
@@ -42,7 +46,7 @@ The point of the model is that you answer from it instead of re-reading the code
 |---|---|---|
 | Discovery Engine | `run` (scanner + detectors) | `.archimaps/cache/inventory.json`: raw facts with file:line |
 | Architecture Analyzer, deterministic | `run` | `.archimaps/cache/model.base.json` |
-| Architecture Analyzer, semantic | **analyst subagent** | `.archimaps/analysis.json` (overlay: responsibilities, missed items, flows, risks, suppressions) |
+| Architecture Analyzer, semantic | **analyst subagent** | `.archimaps/analysis.json` (overlay: guide, business areas, rules, use cases, lifecycles, responsibilities, missed items, flows, risks, suppressions) |
 | Validation Engine | `build` | checks every evidence, downgrades or rejects what it cannot prove; derives the graph risks |
 | Outputs | `build` | `model.json`, `architecture.md`, `index.html` (single file, offline) |
 
@@ -60,8 +64,12 @@ Test, fixture and example folders (`tests/`, `__tests__/`, `fixtures/`, `example
 | "What depends on X?", "quem depende de X?" | `archimaps query dependents "X" [--depth 2]` |
 | "What does X depend on?" | `archimaps query dependencies "X"` |
 | "How does data get from A to B?" | `archimaps query path "A" "B"` and `archimaps query flows` |
-| "Who calls this endpoint?", "what does `POST /orders` trigger?" | `archimaps query endpoint "<unit>" "POST /orders"` (without the endpoint, it lists them). Callers are matched on recorded request paths; what it triggers is **inferred** from the handler's file and the modules it imports, not from a call graph: say so. |
-| "Walk me through the checkout flow", "show me how a request goes through" | `archimaps open --view dataflow --flow <flow-id>` (ids from `query flows`): the map opens the step-by-step walkthrough, with a sequence-diagram toggle. In the map, **Find path** on a component does the same for any two components. |
+| "Who calls this endpoint?", "what does `POST /orders` trigger?" | `archimaps query endpoint "<unit>" "POST /orders"` (without the endpoint, it lists them). Callers are matched on recorded request paths; what it goes through and triggers is **inferred** from the files the handler's imports reach, not from a call graph: say so. To show it, `archimaps open --request "POST /orders"` opens its sequence diagram. |
+| "Explain this project", "how is the code organised?", "me explica esse projeto" | `archimaps query guide`, or read `architecture.md`; then `archimaps open` (the Guide opens beside the map) |
+| "What happens in the code when a user does X?" | `archimaps query usecases "X"` (each step has its file:line), then `archimaps open --usecase <id>` |
+| "Where is the rule for X?", "where do I change X?" | `archimaps query guide` (Where to change what) and `archimaps query find "X"`; `query show <module or area>` lists its rules, cautions and key files |
+| "Which environment variables does it need?" | `archimaps query env [unit]`: what each is for, where it is read and set, what happens without it |
+| "Walk me through the checkout flow", "show me how a request goes through" | `archimaps open --view dataflow --flow <flow-id>` (ids from `query flows`): the map opens its sequence diagram, with a switch to the map. For a use case, `open --usecase <id>`. In the map, **Find path** on a component does the same for any two components. |
 | "Tell me about X" | `archimaps query show "X"`, then `archimaps open --focus <id>` if useful |
 | "What owns this file?", "where does this code live?" | `archimaps query where <file>` |
 | "What does my change / this PR affect?", "o que esta mudança afeta?" | `archimaps query impact` (uncommitted changes), `--diff main...HEAD` (a branch), or `query impact <files…>` |
@@ -96,7 +104,9 @@ Always answer from `query` output, never from memory of the code. Quote the conf
 
    Whoever does the pass needs the project root, the CLI path (`<skill-dir>/scripts/archimaps.mjs`), the guide path, and any focus the user asked for. The pass writes `.archimaps/analysis.json`, then runs `seal` and `build`.
 
-   If you skip this pass entirely, say so: the map still works, but it has no responsibilities or named flows.
+   The pass is done when the JSON summary of `build` shows `explained.missing` empty, or when each remaining entry is something this repository really does not have. If much is missing, send the analyst back once with that list.
+
+   If you skip this pass entirely, say so plainly: the user gets the structure of the code, not an explanation of it.
 
 3. **Validate:**
    `archimaps build`, then `archimaps query validation`.
@@ -107,13 +117,15 @@ Always answer from `query` output, never from memory of the code. Quote the conf
    In a headless or remote environment it does not launch a browser, but prints the map's path. Give that path to the user.
 
 5. **Report**, in the user's language, briefly:
-   - what the system is (units, data stores, integrations, entry and exit points);
-   - the main communication paths and flows;
+   - what the system is and how the code is organised (from the guide), with its stores and integrations;
+   - the use cases and business areas the map explains, and which one to open first;
+   - the main communication paths and flows, when there is more than one unit;
+   - anything surprising the pass found (a caution, a doc that contradicts the code);
    - the confidence split (confirmed / inferred / unverified);
    - the open risks: counts by severity, and each critical or high one in one line with its file:line;
    - the unknowns and limitations that matter;
    - the paths to `.archimaps/index.html` and `.archimaps/architecture.md`;
-   - one line on how to explore it: select a component for its evidence, endpoints, **Find path**, **Impact** and **Isolate**; pick a flow in Data Flow to walk through it step by step.
+   - one line on how to explore it: read the **Guide** beside the map, pick a use case or a request in Data Flow to see its sequence diagram, select any module or area for its rules and key files.
 
    Do not dump the whole model.
 
@@ -155,6 +167,8 @@ For pull requests, `archimaps query impact --diff <base>...HEAD` gives reviewers
 - `scripts/lib/`:
   - `walk.mjs`, `scanner.mjs` + `detectors/*`: Discovery Engine
   - `analyzer.mjs`: Architecture Analyzer
+  - `requests.mjs`: the files and modules each request goes through
+  - `insights.mjs`: guide, business areas, rules, use cases and lifecycles (merge, validation, coverage)
   - `model-ops.mjs`: overlay merge, changelog, seal, staleness
   - `provenance.mjs`: git commit of a build, model fingerprint in the map (`status`)
   - `validate.mjs`: Validation Engine

@@ -1,5 +1,5 @@
 // Compact architecture overview (.archimaps/architecture.md) for agents and newcomers.
-// Deterministic (no timestamps) so it diffs cleanly, and capped so it stays around 1–2k tokens:
+// Deterministic (no timestamps) so it diffs cleanly, and capped so it stays small (about 2–4k tokens with the semantic pass):
 // a coding agent can load it at the start of every session instead of re-exploring the repository.
 import { createQuery } from './query.mjs';
 import { describeSource } from './provenance.mjs';
@@ -8,7 +8,7 @@ import { riskCounts } from './risks.mjs';
 const MARK = { confirmed: '●', declared: '◆', inferred: '◐', unverified: '○' };
 const UNIT_KINDS = ['service', 'frontend', 'application', 'library', 'function', 'job'];
 const STORE_KINDS = ['database', 'cache', 'queue', 'topic', 'storage', 'external-api', 'gateway'];
-const CAP = { units: 40, stores: 30, comm: 50, flows: 10, risks: 10, unknowns: 8, limitations: 5, entities: 8 };
+const CAP = { units: 40, stores: 30, comm: 50, flows: 10, risks: 10, unknowns: 8, limitations: 5, entities: 8, modules: 14, areas: 14, useCases: 8, steps: 9, rules: 12, guide: 10 };
 
 const clip = (s, n) => (s && s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s || '');
 const more = (lines, total, cap, hint) => total > cap && lines.push(`- … ${total - cap} more (${hint})`);
@@ -26,8 +26,18 @@ export function renderContext(model) {
   L.push('> Details: run the archimaps CLI (`scripts/archimaps.mjs` in the archimaps skill): `query show <name>`, `query dependents <name>`, `query path <a> <b>`, `query where <file>`, `query impact`.');
   const built = describeSource(model.source);
   L.push(built ? `> Built from commit ${built}. Check that it is still current: \`archimaps status\`.` : '> Check that it is still current: `archimaps status`.');
-  if (!model.generator?.analyst) L.push('> The semantic pass has not run: no responsibilities or named flows yet.');
+  if (!model.generator?.analyst) L.push('> The semantic pass has not run: this is structure only. It does not explain the code yet (no guide, rules or use cases).');
   L.push('');
+
+  const at = (e) => (e ? ` (${e.file}:${e.line})` : '');
+  const g = model.guide || {};
+  if (g.overview) L.push('## What this is', g.overview, '');
+  if (g.concepts?.length) {
+    L.push('## Concepts');
+    for (const x of g.concepts.slice(0, CAP.guide)) L.push(`- **${x.name}**: ${clip(x.definition, 200)}${at(x.evidence[0])}`);
+    more(L, g.concepts.length, CAP.guide, '`query guide`');
+    L.push('');
+  }
 
   const units = model.components.filter((c) => UNIT_KINDS.includes(c.kind)).sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
   if (units.length) {
@@ -36,8 +46,61 @@ export function renderContext(model) {
       const meta = [c.kind, (c.tech || []).slice(0, 4).join(', '), c.properties?.path && c.properties.path !== '.' ? c.properties.path : c.properties?.path === '.' ? '(root)' : ''].filter(Boolean).join(' · ');
       const ents = c.entities?.length ? ` Entities: ${c.entities.slice(0, CAP.entities).map((e) => e.name).join(', ')}${c.entities.length > CAP.entities ? ', …' : ''}.` : '';
       L.push(`- **${c.name}** (${meta})${c.responsibilities ? ': ' + clip(c.responsibilities, 180) : ''}${ents}`);
+      const mods = model.components.filter((m) => m.kind === 'module' && m.parent === c.id).sort((a, b) => b.properties.files - a.properties.files);
+      for (const m of mods.slice(0, CAP.modules)) {
+        const inside = q.descendants(m.id);
+        const uses = new Map();
+        for (const r of model.relations) {
+          if (r.kind !== 'code-dependency' || !inside.has(r.from) || inside.has(r.to)) continue;
+          const top = mods.find((x) => q.descendants(x.id).has(r.to))?.name;
+          if (top) uses.set(top, (uses.get(top) || 0) + (r.count || 1));
+        }
+        const dep = [...uses].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([n, k]) => `${n} ×${k}`).join(', ');
+        const key = m.properties.keyFiles?.[0]?.file;
+        L.push(`  - \`${m.properties.path}\` (${m.properties.files} files)${m.responsibilities ? ': ' + clip(m.responsibilities, 160) : ''}${dep ? ` Imports ${dep}.` : ''}${key ? ` Start: \`${key}\`.` : ''}`);
+      }
+      if (mods.length > CAP.modules) L.push(`  - … ${mods.length - CAP.modules} more (\`query show ${c.name}\`)`);
     }
     more(L, units.length, CAP.units, '`query find <text>`');
+    L.push('');
+  }
+
+  const areas = model.components.filter((c) => c.kind === 'area');
+  if (areas.length) {
+    L.push('## Business areas');
+    for (const a of areas.slice(0, CAP.areas)) L.push(`- **${a.name}** (${a.properties.files} files): ${clip(a.responsibilities, 180)}${a.properties.members[0] ? ` Files: ${a.properties.members.slice(0, 4).map((f) => `\`${f}\``).join(', ')}${a.properties.files > 4 ? ', …' : ''}` : ''}`);
+    more(L, areas.length, CAP.areas, '`query guide`');
+    L.push('');
+  }
+
+  const claims = (k) => model.components.flatMap((c) => (c[k] || []).map((x) => ({ ...x, of: c.name })));
+  for (const [k, title] of [['rules', 'Rules the code holds'], ['cautions', 'Careful with']]) {
+    const all = claims(k);
+    if (!all.length) continue;
+    L.push(`## ${title}`);
+    for (const x of all.slice(0, CAP.rules)) L.push(`- ${x.of}: ${clip(x.text, 200)}${at(x.evidence[0])}`);
+    more(L, all.length, CAP.rules, '`query show <name>`');
+    L.push('');
+  }
+
+  if (model.useCases?.length) {
+    L.push('## Use cases, through the code');
+    for (const u of model.useCases.slice(0, CAP.useCases)) {
+      L.push(`- **${u.name}** ${MARK[u.confidence]}${u.trigger ? ` (${clip(u.trigger, 100)})` : ''}: ${u.steps.slice(0, CAP.steps).map((s, i) => `${i + 1}. ${clip(s.title, 70)}${at(s.evidence[0])}`).join('; ')}${u.steps.length > CAP.steps ? '; …' : ''}`);
+    }
+    more(L, model.useCases.length, CAP.useCases, '`query usecases`');
+    L.push('');
+  }
+
+  for (const [k, title, fmt] of [
+    ['changes', 'Where to change what', (x) => `**${x.task}**: ${clip(x.where, 220)}`],
+    ['decisions', 'Decisions', (x) => `**${x.title}**${x.detail ? `: ${clip(x.detail, 200)}` : ''}`],
+    ['readFirst', 'Read first', (x) => `${x.title}${x.why ? `: ${clip(x.why, 140)}` : ''}`],
+  ]) {
+    if (!g[k]?.length) continue;
+    L.push(`## ${title}`);
+    for (const x of g[k].slice(0, CAP.guide)) L.push(`- ${fmt(x)}${at(x.evidence[0])}`);
+    more(L, g[k].length, CAP.guide, '`query guide`');
     L.push('');
   }
 
@@ -80,6 +143,14 @@ export function renderContext(model) {
       L.push(`- **${r.severity}** ${r.title}${where ? ` (${where})` : ''}${r.detail ? ': ' + clip(r.detail, 140) : ''}${at ? ` · ${at}` : ''}`);
     }
     more(L, shown.length, CAP.risks, '`query risks`');
+    L.push('');
+  }
+
+  const env = model.components.flatMap((c) => (c.env || []).map((v) => ({ ...v, of: c.name })));
+  if (env.length) {
+    L.push('## Environment variables the code reads');
+    for (const v of env.slice(0, CAP.stores)) L.push(`- \`${v.name}\`${v.purpose ? `: ${clip(v.purpose, 120)}` : ''}${v.ifMissing ? ` If missing: ${clip(v.ifMissing, 120)}` : ''}${at(v.reads[0])}`);
+    more(L, env.length, CAP.stores, '`query env`');
     L.push('');
   }
 

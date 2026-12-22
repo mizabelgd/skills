@@ -14,6 +14,30 @@ New issues open with a form for each case below.
 | A new skill | An issue first, so we can agree it fits the collection before you write it. |
 | A question | A **Question** issue. |
 
+## Repository layout
+
+```
+.claude-plugin/           # plugin manifest (promoted skills) and marketplace catalog
+agents/                   # plugin subagents (Claude Code)
+skills/<category>/<skill> # one folder per skill: only what gets installed
+  engineering/            # promoted skills
+  in-progress/            # beta: kept out of the plugin and the catalog
+  deprecated/             # no longer maintained
+tests/<skill>/            # tests and fixtures
+examples/<skill>/         # sample outputs
+docs/<skill>/             # images and long-form documentation
+scripts/check-skills.mjs  # validates layout, frontmatter, plugin, catalog and versions
+```
+
+To create a new skill, follow the conventions in [AGENTS.md](AGENTS.md).
+
+## Development
+
+```bash
+npm test         # validates the layout and runs every skill's tests
+npm run check    # layout validation only
+```
+
 ## Pull requests
 
 Open an issue before a non-trivial pull request. Small fixes (typos, a catalog entry with its test) can go straight to a pull request. Every pull request must:

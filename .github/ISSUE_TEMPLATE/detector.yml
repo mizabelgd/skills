@@ -25,7 +25,7 @@ body:
     attributes:
       label: Archimaps version or commit
       description: From `node scripts/archimaps.mjs --help`, or the commit SHA you installed from.
-      placeholder: 0.1.0, or 4588b32
+      placeholder: 0.2.0, or 4588b32
     validations:
       required: true
   - type: input

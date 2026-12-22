@@ -61,6 +61,7 @@ export function renderHtml(model, { generatedAt = new Date().toISOString(), base
 const NO_CONTEXT = /(^|\/)(\.env(\.(?!example$|sample$|template$|dist$)[^/]+)?|[^/]*\.(pem|key|p12|pfx|jks|keystore)|id_[rd]sa[^/]*|[^/]*secret[^/]*|[^/]*credential[^/]*)$/i;
 const MAX_ENTRIES = 4000;
 const MAX_LINE = 240;
+const MAX_RANGE = 40;
 const MAX_FILE = 2 * 1024 * 1024;
 
 /**
@@ -78,18 +79,24 @@ export function codeContextFor(model, baseDir, around = 4) {
   for (const r of model.relations) if (r.kind !== 'code-dependency') add(r.evidence);
   for (const c of model.components) {
     add(c.evidence, 3);
-    for (const i of c.interfaces || []) add(i.evidence);
+    for (const i of c.interfaces || []) { add(i.evidence); for (const h of (i.trace || {}).hops || []) add(h.evidence); }
+    for (const k of [...(c.rules || []), ...(c.cautions || [])]) add(k.evidence, 2);
+    for (const v of c.env || []) add(v.reads, 2);
   }
+  for (const u of model.useCases || []) for (const s of u.steps) add(s.evidence);
+  for (const l of model.lifecycles || []) for (const t of l.transitions) add(t.evidence, 2);
+  for (const k of ['concepts', 'decisions', 'changes', 'readFirst']) for (const g of model.guide?.[k] || []) add(g.evidence, 3);
   // A leaked secret is shown by its redacted line only, whoever cites it: its neighbours could hold the rest of it.
   for (const k of model.risks || []) if (!/^SEC-SECRET/.test(k.rule)) add(k.evidence, 4);
   const secretAt = new Set((model.risks || []).filter((k) => /^SEC-SECRET/.test(k.rule)).flatMap((k) => k.evidence.map((e) => `${e.root || firstRoot}/${e.file}:${e.line}`)));
+  wanted.sort((a, b) => (b.endLine || 0) - b.line - ((a.endLine || 0) - a.line) || 0);
   const files = new Map();
   const out = {};
   let count = 0;
   for (const e of wanted) {
     if (count >= MAX_ENTRIES) break;
     const rootId = e.root || firstRoot;
-    const key = `${rootId}/${e.file}:${e.line}`;
+    const key = `${rootId}/${e.file}:${e.line}`; // two citations of one line share the first one's window
     if (out[key] || secretAt.has(key) || NO_CONTEXT.test(e.file)) continue;
     const rootAbs = roots.get(rootId);
     if (!rootAbs) continue;
@@ -111,8 +118,10 @@ export function codeContextFor(model, baseDir, around = 4) {
     if (!lines || e.line > lines.length) continue;
     const cited = redact(lines[e.line - 1]);
     if (e.snippet && !sameCode(cited, e.snippet)) continue; // the file moved on since the build
-    const start = Math.max(1, e.line - n);
-    const end = Math.min(lines.length, e.line + n);
+    const start = Math.max(1, e.line - (e.endLine > e.line ? 1 : n));
+    // a cited range (`endLine`) is shown whole, up to MAX_RANGE lines
+    const last = Number.isInteger(e.endLine) && e.endLine > e.line ? Math.min(e.endLine, e.line + MAX_RANGE) : e.line;
+    const end = Math.min(lines.length, last === e.line ? e.line + n : last + 1);
     if (lines.slice(start - 1, end).some((l) => /PRIVATE KEY-----/.test(l))) continue; // the body of a key is not redactable line by line
     out[key] = { start, lines: lines.slice(start - 1, end).map((l) => clip(redact(l))) };
     count++;

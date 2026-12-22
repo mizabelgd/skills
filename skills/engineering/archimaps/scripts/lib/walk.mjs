@@ -133,7 +133,8 @@ export function walk(rootAbs, options = {}) {
         const isEnvExample = /^\.env(\..+)?$/.test(e.name);
         // .env files are usually gitignored but are the best source of service URLs;
         // we read them for hosts only and never persist values.
-        if (!isEnvExample && ignoredBy(rules, rel)) {
+        const gitignored = ignoredBy(rules, rel);
+        if (!isEnvExample && gitignored) {
           skipped.ignored++;
           continue;
         }
@@ -150,7 +151,7 @@ export function walk(rootAbs, options = {}) {
           skipped.large.push(rel);
           continue;
         }
-        files.push({ rel: toPosix(rel), abs, size });
+        files.push({ rel: toPosix(rel), abs, size, ...(gitignored ? { gitignored } : {}) });
       }
     }
   }

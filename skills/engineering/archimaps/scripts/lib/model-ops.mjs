@@ -1,9 +1,11 @@
 // Architecture Model operations: overlay merge, declared config, changelog, staleness.
+import { traceRequests } from './requests.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mergeEvidence, sha1, byId, uniq, slug } from './util.mjs';
 import { RULES } from './risk-rules.mjs';
 import { makeEvidenceChecker } from './validate.mjs';
+import { applyInsights, buildAreas, insightClaims } from './insights.mjs';
 
 const UNIT_KINDS = ['service', 'frontend', 'application', 'library', 'function'];
 
@@ -12,7 +14,8 @@ const UNIT_KINDS = ['service', 'frontend', 'application', 'library', 'function']
  * and the user's declarations (.archimaps/config.json).
  */
 export function mergeModel(base, overlay = null, config = null) {
-  const model = structuredClone(base);
+  const { codeIndex, ...rest } = base; // measured into area relations below; never part of the model
+  const model = structuredClone(rest);
   const notes = { suppressed: [], orphanAnnotations: [], unevidencedAnnotations: [], declared: 0, analystComponents: 0, analystRelations: 0, analystFlows: 0, analystRisks: 0 };
   model.risks ||= [];
   const comps = new Map(model.components.map((c) => [c.id, c]));
@@ -50,6 +53,11 @@ export function mergeModel(base, overlay = null, config = null) {
         notes.analystRelations++;
       }
     }
+    const areas = buildAreas(overlay, base, codeIndex);
+    for (const c of areas.components) if (!comps.has(c.id)) comps.set(c.id, c);
+    for (const r of areas.relations) rels.set(r.id, r);
+    notes.areaWarnings = areas.warnings;
+    applyInsights(model, overlay);
     for (const [id, ann] of Object.entries(overlay.annotations || {})) {
       const target = comps.get(id) || rels.get(id);
       if (!target) {
@@ -61,6 +69,12 @@ export function mergeModel(base, overlay = null, config = null) {
       if (ann.tech) target.tech = uniq([...(target.tech || []), ...ann.tech]).sort();
       if (ann.labels) target.labels = uniq([...(target.labels || []), ...ann.labels]);
       if (ann.evidence) target.evidence = mergeEvidence(target.evidence, ann.evidence);
+      for (const k of ['rules', 'cautions']) if (Array.isArray(ann[k])) target[k] = [...(target[k] || []), ...ann[k]];
+      for (const [name, v] of Object.entries(ann.env || {})) {
+        const known = (target.env || []).find((x) => x.name === name);
+        if (known) for (const k of ['purpose', 'ifMissing']) if (v?.[k]) known[k] = v[k];
+        if (!known) notes.orphanAnnotations.push(`${id} env ${name}`);
+      }
       target.annotatedBy = 'analyst';
     }
     for (const f of overlay.flows || []) {
@@ -96,6 +110,7 @@ export function mergeModel(base, overlay = null, config = null) {
     }
   }
 
+  traceRequests([...comps.values()], codeIndex);
   model.components = [...comps.values()].sort(byId);
   model.relations = [...rels.values()].sort(byId);
   model.flows.sort(byId);
@@ -196,6 +211,7 @@ export function sealOverlay(overlay, roots, baseDir, { baseModel = null, sourceF
   for (const [id, a] of Object.entries(o.annotations || {})) if (a.evidence) a.evidence = canon(a.evidence, id);
   for (const u of o.unknowns || []) if (u.evidence) u.evidence = canon(u.evidence, `unknown: ${u.subject}`);
   for (const k of o.risks || []) k.evidence = canon(k.evidence, `risk: ${k.id || k.title}`);
+  for (const { id, claim } of insightClaims(o)) if (claim.evidence) claim.evidence = canon(claim.evidence, `${id}${claim.title ? `: ${claim.title}` : ''}`);
 
   const files = new Set();
   const walkEv = (list) => (list || []).forEach((e) => files.add(`${e.root || roots[0].id}/${e.file}`));
@@ -204,6 +220,7 @@ export function sealOverlay(overlay, roots, baseDir, { baseModel = null, sourceF
   for (const a of Object.values(o.annotations || {})) walkEv(a.evidence);
   for (const u of o.unknowns || []) walkEv(u.evidence);
   for (const k of o.risks || []) walkEv(k.evidence);
+  for (const { claim } of insightClaims(o)) walkEv(claim.evidence);
   const basedOn = {};
   for (const key of [...files].sort()) {
     const [rootId, ...rest] = key.split('/');
@@ -259,6 +276,7 @@ export function staleReport(overlay, baseModel, prevModel, roots, baseDir, { sou
   for (const id of Object.keys(overlay?.annotations || {})) if (!ids.has(id)) report.orphanAnnotations.push(id);
   for (const [id, a] of Object.entries(overlay?.annotations || {})) if (cites(a.evidence)) report.staleItems.push({ id, type: 'annotation' });
   for (const k of overlay?.risks || []) if (cites(k.evidence)) report.staleItems.push({ id: analystRisk(k).id, type: 'risk' });
+  for (const { id, type, claim } of insightClaims(overlay)) if (cites(claim.evidence) && !report.staleItems.some((x) => x.id === id && x.type === type)) report.staleItems.push({ id, type });
   if (prevModel) {
     const prevIds = new Set(prevModel.components.map((c) => c.id));
     report.newComponents = baseModel.components.filter((c) => !prevIds.has(c.id)).map((c) => ({ id: c.id, kind: c.kind, name: c.name }));

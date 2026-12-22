@@ -17,8 +17,8 @@ Full Archimaps output for the [`tests/archimaps/fixtures/microservices`](../../.
 |---|---|
 | `.archimaps/index.html` | The map. Open it in a browser; it works offline. |
 | `.archimaps/model.json` | Validated model: 21 components, 35 relations and 5 flows, all `confirmed`, and 10 risks (5 high, 4 medium, 1 low). |
-| `.archimaps/architecture.md` | The short overview an agent loads instead of exploring the code (≈ 900 tokens here). |
-| `.archimaps/analysis.json` | The analyst's semantic pass: responsibilities, data descriptions, 3 named flows ("Checkout", "Browse orders", "Payment status lookup") 1 genuine unknown (nothing starts the payments Kafka consumer) and 3 risks that only the code shows. |
+| `.archimaps/architecture.md` | The short overview an agent loads instead of exploring the code (≈ 1.5k tokens here). |
+| `.archimaps/analysis.json` | The analyst's semantic pass: responsibilities, data descriptions, 3 named flows ("Checkout", "Browse orders", "Payment status lookup"), 1 genuine unknown (nothing starts the payments Kafka consumer) and 3 risks that only the code shows. |
 
 ## Direct links
 

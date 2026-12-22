@@ -141,6 +141,7 @@ export function createQuery(model, { baseDir = process.cwd() } = {}) {
       file: `${root.id}/${rel}`,
       root: root.id,
       owner,
+      area: model.components.find((c) => c.kind === 'area' && (c.root || roots[0]?.id) === root.id && c.properties.members.includes(rel)) || null,
       unit: owner ? comps.get(lift(owner.id)) : null,
       citedBy: { components: [...(cited?.components || [])].sort(), relations: [...(cited?.relations || [])].sort() },
     };
@@ -184,6 +185,7 @@ export function createQuery(model, { baseDir = process.cwd() } = {}) {
 
   return {
     resolve,
+    descendants: core.descendants,
     dependents: directional('in'),
     dependencies: directional('out'),
     path: paths,
@@ -227,6 +229,18 @@ export function createQuery(model, { baseDir = process.cwd() } = {}) {
       return { summary: v.summary || {}, rejected: cap(v.rejected), downgraded: cap(v.downgraded), droppedEvidence: cap(v.droppedEvidence), suppressed: cap(v.suppressed), orphanAnnotations: cap(v.orphanAnnotations), warnings: cap(v.warnings), schemaErrors: cap(v.schemaErrors) };
     },
     unknowns: () => model.unknowns,
+    /** Use cases; with a term, the ones whose id, name or steps match it. */
+    useCases(term) {
+      const t = String(term || '').toLowerCase();
+      const list = (model.useCases || []).filter((u) => !t || [u.id, u.name, ...u.steps.flatMap((s) => [s.title, s.component, ...s.evidence.map((e) => e.file)])].join(' ').toLowerCase().includes(t));
+      return list.map((u) => ({ ...u, steps: u.steps.map((s) => ({ ...s, where: comps.get(s.component)?.name })) }));
+    },
+    guide: () => ({ project: model.project, guide: model.guide || null, areas: model.components.filter((c) => c.kind === 'area'), analyst: Boolean(model.generator?.analyst) }),
+    /** Environment variables the code reads, per unit. */
+    env(term) {
+      const c = term ? comps.get(lift(resolve(term).id)) : null;
+      return model.components.filter((x) => x.env?.length && (!c || x.id === c.id)).map((x) => ({ unit: x.name, env: x.env }));
+    },
     /** Risks, worst first; with a component, those that name it or anything inside it. */
     risks(term, { min = 'low', all = false } = {}) {
       const c = term ? resolve(term) : null;
@@ -351,6 +365,10 @@ export function formatText(cmd, res) {
       lines.push(`\n## Called by (${res.callers.length})`);
       for (const c of res.callers) lines.push(`- ${name(c.caller)}${c.via ? ` via ${c.via.name}` : ''}${c.gateway ? ' (gateway route)' : ''} — ${MATCH[c.match]}${!c.gateway && !c.method && res.method ? ' (method not recorded)' : ''} ${MARK[c.relation.confidence]} ${c.relation.confidence} — ${ev(c.relation.evidence?.[c.relation.evidence.length - 1])}`);
       if (!res.callers.length) lines.push('- no caller in the model matches this endpoint');
+      if (res.hops.length) {
+        lines.push(`\n## Goes through (${res.hops.length}, ◐ inferred: imports the handler uses; the order of calls is not known)`);
+        for (const h of res.hops) lines.push(`- ${h.from.split('/').pop()} → ${h.to.split('/').pop()}: ${h.files.join(', ')} — ${ev(h.evidence[0])}`);
+      }
       lines.push(`\n## Triggers (${res.effects.length}, ◐ inferred: from file locations and imports, not a call graph)`);
       for (const e of res.effects) lines.push(`- ${name(e.target)} — ${e.relation.kind}${e.relation.protocol ? ' ' + e.relation.protocol : ''} — ${e.basis === 'same-file' ? 'in the handler file' : e.basis === 'same-module' ? 'in the handler module' : `through imports (${e.via.map((id) => id.split('/').pop()).join(' → ')})`} — ${ev(e.evidence)}`);
       if (!res.effects.length) lines.push(res.attribution === 'none' ? '- the handler is not inside a module, so its calls cannot be told apart from the rest of the unit' : '- none found from the handler file or its imports');
@@ -364,7 +382,11 @@ export function formatText(cmd, res) {
       lines.push(`${res.file}`);
       lines.push(`Owner: ${res.owner ? `${name(res.owner)} (${res.owner.id})` : '— (not inside a unit or module)'}`);
       if (res.unit && res.unit.id !== res.owner?.id) lines.push(`Unit: ${name(res.unit)}`);
-      if (res.unit?.responsibilities) lines.push(`Responsibilities: ${res.unit.responsibilities}`);
+      if (res.area) lines.push(`Area: ${res.area.name} (${res.area.id})`);
+      const says = res.owner?.responsibilities ? res.owner : res.unit;
+      if (says?.responsibilities) lines.push(`Responsibilities: ${says.responsibilities}`);
+      for (const k of [...(res.area?.rules || []), ...(res.owner?.rules || [])]) lines.push(`Rule: ${k.text} — ${ev(k.evidence[0])}`);
+      for (const k of [...(res.area?.cautions || []), ...(res.owner?.cautions || [])]) lines.push(`Careful: ${k.text} — ${ev(k.evidence[0])}`);
       const cb = res.citedBy;
       if (cb.components.length) lines.push(`Cited by components: ${cb.components.slice(0, 10).join(', ')}${cb.components.length > 10 ? ` +${cb.components.length - 10} more` : ''}`);
       if (cb.relations.length) lines.push(`Cited by relations: ${cb.relations.slice(0, 10).join(', ')}${cb.relations.length > 10 ? ` +${cb.relations.length - 10} more` : ''}`);
@@ -400,7 +422,12 @@ export function formatText(cmd, res) {
       if (c.tech?.length) lines.push(`Tech: ${c.tech.join(', ')}`);
       if (c.rationale) lines.push(`Rationale: ${c.rationale}`);
       if (c.interfaces?.length) lines.push(`Interfaces: ${c.interfaces.map((i) => `${i.method} ${i.path}`).join(', ')}`);
-      if (c.entities?.length) lines.push(`Entities: ${c.entities.map((e) => e.name).join(', ')}`);
+      if (c.entities?.length) lines.push(`Entities: ${c.entities.map((e) => e.name + (e.references?.length ? ` → ${e.references.map((r) => r.to).join('/')}` : '')).join(', ')}`);
+      for (const k of c.rules || []) lines.push(`Rule: ${k.text} — ${ev(k.evidence[0])}`);
+      for (const k of c.cautions || []) lines.push(`Careful: ${k.text} — ${ev(k.evidence[0])}`);
+      if (c.properties?.keyFiles?.length) lines.push(`Key files: ${c.properties.keyFiles.map((f) => `${f.file}${f.importedBy ? ` (imported by ${f.importedBy})` : ''}`).join(', ')}`);
+      if (c.properties?.members) lines.push(`Files: ${c.properties.members.join(', ')}`);
+      if (c.env?.length) lines.push(`Environment: ${c.env.map((v) => v.name).join(', ')}  (details: query env)`);
       if (res.children.length) lines.push(`Contains: ${res.children.map((x) => x.name).join(', ')}`);
       lines.push(`Inbound: ${res.in.map((i) => `${i.other?.name} (${i.relation.kind})`).join(', ') || '—'}`);
       lines.push(`Outbound: ${res.out.map((i) => `${i.other?.name} (${i.relation.kind})`).join(', ') || '—'}`);
@@ -453,6 +480,35 @@ export function formatText(cmd, res) {
     case 'unknowns':
       for (const u of res) lines.push(`- ${u.subject}: ${u.reason}${u.evidence?.[0] ? ' (' + ev(u.evidence[0]) + ')' : ''}${u.origin === 'analyst' ? ' [analyst]' : ''}`);
       if (!res.length) lines.push('No unknowns recorded.');
+      break;
+    case 'usecases':
+      for (const u of res) {
+        lines.push(`${u.name} ${MARK[u.confidence]} ${u.confidence}  (${u.id})${u.trigger ? ` — ${u.trigger}` : ''}`);
+        u.steps.forEach((s, i) => lines.push(`  ${i + 1}. ${s.where ? `[${s.where}] ` : ''}${s.title}${s.detail ? `: ${s.detail}` : ''} — ${ev(s.evidence[0])}`));
+      }
+      if (!res.length) lines.push('No use case matches. The semantic pass writes them (analysis.json → useCases).');
+      break;
+    case 'guide': {
+      const g = res.guide;
+      if (!g) {
+        lines.push(res.analyst ? 'The overlay has no guide yet (analysis.json → guide).' : 'The semantic pass has not run: there is no guide to this repository yet.');
+        break;
+      }
+      if (g.overview) lines.push(g.overview);
+      const sec = (title, items, fmt) => items?.length && lines.push(`\n## ${title}`, ...items.map((x) => `- ${fmt(x)} — ${ev(x.evidence[0])}`));
+      sec('Concepts', g.concepts, (x) => `${x.name}: ${x.definition || ''}`);
+      if (res.areas.length) lines.push('\n## Areas', ...res.areas.map((a) => `- ${a.name}: ${a.responsibilities || ''} (${a.properties.files} files, ${a.id})`));
+      sec('Decisions', g.decisions, (x) => `${x.title}${x.detail ? `: ${x.detail}` : ''}`);
+      sec('Where to change', g.changes, (x) => `${x.task}: ${x.where || ''}`);
+      sec('Read first', g.readFirst, (x) => `${x.title}${x.why ? `: ${x.why}` : ''}`);
+      break;
+    }
+    case 'env':
+      for (const u of res) {
+        lines.push(`${u.unit}`);
+        for (const v of u.env) lines.push(`- ${v.name}${v.purpose ? `: ${v.purpose}` : ''}${v.ifMissing ? ` · if missing: ${v.ifMissing}` : ''} · read at ${v.reads.slice(0, 3).map(ev).join(', ')}${v.setIn?.length ? ` · set in ${v.setIn.join(', ')}` : ''}`);
+      }
+      if (!res.length) lines.push('No environment variable reads were found.');
       break;
     case 'flows':
       for (const f of res) lines.push(`- ${f.name} ${MARK[f.confidence]} ${f.confidence} — ${f.description || f.steps.join(' → ')}`);

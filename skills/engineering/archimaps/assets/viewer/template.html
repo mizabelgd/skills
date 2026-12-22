@@ -33,10 +33,11 @@
   <div class="tools">
     <div class="search">
       <span class="search-icon" data-ui="search"></span>
-      <input id="search" type="search" placeholder="Search components, tech, files…" autocomplete="off" spellcheck="false" aria-label="Search">
+      <input id="search" type="search" placeholder="Search components, requests, files…" autocomplete="off" spellcheck="false" aria-label="Search">
       <kbd class="search-kbd">/</kbd>
       <ul id="search-results" class="search-results" role="listbox" hidden></ul>
     </div>
+    <button class="icon-btn" id="btn-guide" title="Guide: what this is, how the code is organised, where to change what (G)"><span data-ui="guide"></span></button>
     <button class="icon-btn" id="btn-risks" title="Risks: security, architecture and operations problems found in the code (R)" hidden>
       <span data-ui="shield"></span>
       <span class="badge" id="risks-badge" hidden></span>
@@ -55,20 +56,34 @@
     <section class="panel-section" id="sec-view">
       <h3 class="view-title" id="view-title"></h3>
       <p class="view-desc" id="view-desc"></p>
+      <p class="view-reading" id="view-reading" hidden></p>
+    </section>
+    <section class="panel-section" id="sec-usecases" hidden>
+      <h3 class="section-title">Use cases</h3>
+      <ul class="flow-list compact" id="usecase-list"></ul>
     </section>
     <section class="panel-section" id="sec-flows" hidden>
-      <h3 class="section-title">Flows</h3>
-      <ul class="flow-list" id="flow-list"></ul>
+      <h3 class="section-title">Flows between components</h3>
+      <ul class="flow-list compact" id="flow-list"></ul>
     </section>
-    <section class="panel-section">
+    <section class="panel-section" id="sec-requests" hidden>
+      <h3 class="section-title">Requests <span class="count" id="request-count"></span></h3>
+      <input class="list-filter" id="request-filter" type="search" placeholder="Filter by path or action" aria-label="Filter requests" autocomplete="off" spellcheck="false">
+      <ul class="request-list" id="request-list"></ul>
+    </section>
+    <section class="panel-section" id="sec-data" hidden>
+      <h3 class="section-title">Data model</h3>
+      <ul class="flow-list compact" id="data-list"></ul>
+    </section>
+    <section class="panel-section" id="sec-kinds">
       <h3 class="section-title">Components</h3>
       <ul class="filter-list" id="filter-kinds"></ul>
     </section>
-    <section class="panel-section">
+    <section class="panel-section" id="sec-confidence">
       <h3 class="section-title">Confidence</h3>
       <ul class="filter-list" id="filter-confidence"></ul>
     </section>
-    <section class="panel-section">
+    <section class="panel-section" id="sec-relations">
       <h3 class="section-title">Relations</h3>
       <ul class="filter-list" id="filter-relations"></ul>
     </section>
@@ -89,6 +104,7 @@
     <div class="canvas-area" id="canvas-area">
       <div class="canvas-top">
         <nav class="crumbs" id="crumbs" aria-label="Navigation"></nav>
+        <div class="seg detail-switch" id="detail-switch" role="group" aria-label="Level of detail" hidden></div>
         <div class="mode-banner" id="mode-banner" role="status" hidden></div>
       </div>
       <div id="cy" aria-label="Architecture map"></div>
