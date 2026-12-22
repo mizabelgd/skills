@@ -44,8 +44,8 @@
   "properties": { "path": "services/orders", "classification": "Classified as service: depends on server framework Express.", "entryPoint": true,
     "keyFiles": [{ "file": "services/orders/src/db.js", "importedBy": 3 }] },
   "rules": [{ "text": "…", "evidence": [ … ] }],
-  "cautions": [{ "text": "…", "evidence": [ … ] }],
-  "env": [{ "name": "DATABASE_URL", "purpose": "…", "ifMissing": "…", "setIn": ["compose service orders"], "reads": [ … ] }]
+  "cautions": [{ "text": "…", "importance": "high", "evidence": [ … ] }],
+  "env": [{ "name": "DATABASE_URL", "purpose": "…", "ifMissing": "…", "required": true, "setIn": ["compose service orders"], "reads": [ … ] }]
 }
 ```
 
@@ -85,7 +85,7 @@
 What the analyst explains about the code beyond boxes and arrows. The formats, with examples, are in `references/analyst-guide.md`.
 
 - **Area** (`kind: "area"`): files that serve one part of the product, across folders. The grouping is the analyst's (`inferred`); `properties.members` and the imports between areas are read from the code. A file belongs to one area.
-- **Rules and cautions** (on any component): what the code enforces, and what bites someone who changes it.
+- **Rules and cautions** (on any component): what the code enforces, and what bites someone who changes it. `importance` (`high`, `normal`, `low`) orders them everywhere; `architecture.md` always lists the `high` ones.
 - **Use case** (`usecase:…`): `trigger`, `description` and ordered `steps[]` of `{ title, detail?, component?, evidence }`. A step's component comes from its file. A use case is a reading path chosen by the analyst, not a call graph.
 - **Lifecycle** (`lifecycle:…`): `states[]` (the first is the initial one) and `transitions[]` of `{ from, to, trigger?, evidence }`.
 - **Guide**: every concept, decision, change and reading entry has evidence. `overview` and `perspectives` are prose.
@@ -146,6 +146,7 @@ In a `.env` file, evidence keeps the variable's name only, never its value. A ma
 | F1 | Flow steps must be existing relations. A flow's confidence is capped by its weakest step. |
 | G1 | A rule, caution, concept, decision, change or reading entry needs text and valid evidence. Otherwise it is rejected. |
 | U1 | A use-case step without valid evidence is dropped, and the use case is capped at `inferred`. With fewer than two steps left, it is rejected. |
+| U2 | A step whose file no import path ties to any other step of its unit gets a warning (JavaScript and Python). |
 | A1 | A business area must match at least one source file. Otherwise it is rejected; a pattern that matches nothing gives a warning. |
 | L1 | A transition needs evidence and two listed states. A lifecycle with none left is rejected. |
 | K1 | A risk needs a title and one of the four severities. Otherwise it is rejected. |
@@ -194,16 +195,16 @@ A risk is a claim like any other: it cites the lines that prove it, or the relat
 | Rule | Severity | Finds |
 |---|---|---|
 | `SEC-SECRET-TOKEN` | critical | A value with the shape of a real credential (AWS key, GitHub/Slack/Stripe/Google token, JWT, private key), even in a comment |
-| `SEC-SECRET-LITERAL` | high | A password in a connection string, or a secret-named key (`password`, `api_key`, `token`…) set to a literal. Placeholders (`${VAR}`, `<…>`, `changeme`), environment reads and references (`var.x`, `secrets.X`) do not count |
+| `SEC-SECRET-LITERAL` | high | A password in a connection string, or a secret-named key (`password`, `api_key`, `token`…) set to a literal. Placeholders (`${VAR}`, `<…>`, `changeme`), environment reads and references (`var.x`, `secrets.X`) do not count, nor do labels in translation files, `id-token: write`, `credentials: 'include'` and package.json entries |
 | `SEC-PRIVILEGED-CONTAINER` | high | `privileged`, host network/PID/IPC, or a mounted Docker socket (compose, Kubernetes) |
 | `SEC-PLAINTEXT-EXTERNAL` | high | A call to an external API at an `http://` URL (local and private hosts excluded) |
 | `ARCH-FRONTEND-DATASTORE` | high | A frontend with a runtime call to a database or cache |
 | `ARCH-SYNC-CYCLE` | high | Components that call each other synchronously in a loop (calls through a topic do not count) |
 | `ARCH-SHARED-DATASTORE` | medium | One database used directly by two or more deployable units |
-| `ARCH-CODE-CYCLE` | medium | An import cycle between modules of one unit, or between units |
-| `ARCH-LONG-SYNC-CHAIN` | medium | A synchronous chain through 4 or more components (gateways not counted), from a component nobody calls |
+| `ARCH-CODE-CYCLE` | medium | An import cycle between modules of one unit, or between units. Imports of types alone (`import type`) do not count |
+| `ARCH-LONG-SYNC-CHAIN` | medium | A synchronous chain through 4 or more components (gateways and telemetry collectors not counted), from a component nobody calls |
 | `SEC-DATASTORE-PUBLISHED` | medium | A compose database, cache or broker with its port published on every interface |
-| `SEC-CONTAINER-ROOT` | medium | A Dockerfile whose final stage sets no non-root `USER` |
+| `SEC-CONTAINER-ROOT` | medium | A Dockerfile whose final stage sets no non-root `USER`, unless every Kubernetes workload that runs it sets `runAsNonRoot` or a non-zero `runAsUser` |
 | `ARCH-WIDE-FANOUT` | low | A component that talks to 8 or more others at runtime |
 | `OPS-IMAGE-UNPINNED` | low | An image with no tag or `latest`, and no digest (Dockerfile, compose, Kubernetes) |
 | `OPS-NO-RESOURCE-LIMITS` | low | A Kubernetes container without `resources.limits` |
@@ -325,7 +326,7 @@ Without `config.json` rules, the last step still gates on risks. Drop `--fail-on
 | File | Commit? | Owner |
 |---|---|---|
 | `model.json` | yes (deterministic ordering, diff-friendly) | generated |
-| `architecture.md` | yes (≈ 2–5k tokens, deterministic; point agents at it from `AGENTS.md`/`CLAUDE.md`) | generated |
+| `architecture.md` | yes (≈ 5–10k tokens, deterministic; point agents at it from `AGENTS.md`/`CLAUDE.md`) | generated |
 | `index.html` | usually not: ≈ 2.5 MB, rewritten on every build. Regenerate it with `build --render-only`, or publish it as a CI artifact | generated |
 | `analysis.json` | yes | analyst (Claude) |
 | `config.json` | yes | humans |

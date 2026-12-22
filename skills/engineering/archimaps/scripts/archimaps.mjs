@@ -15,11 +15,13 @@ import { finishRisks, riskCounts } from './lib/risks.mjs';
 import { SEVERITIES, atLeast } from './lib/risk-rules.mjs';
 import { toMermaid, toStructurizr } from './lib/export.mjs';
 import { createQuery, formatText, compactJson, changedSinceBuild, DEFAULT_DEP_KINDS } from './lib/query.mjs';
+import { readCodeIndex } from './lib/file-impact.mjs';
 import { stableStringify } from './lib/util.mjs';
-import { coverage } from './lib/insights.mjs';
+import { walk } from './lib/walk.mjs';
+import { coverage, strayedSteps, unexplained } from './lib/insights.mjs';
 import { modelSource, commitsSince, modelFingerprint, htmlFingerprint, describeSource } from './lib/provenance.mjs';
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const VIEWS = ['system', 'service', 'dataflow', 'infra'];
 const EDITORS = ['vscode', 'cursor', 'windsurf', 'zed', 'jetbrains', 'none'];
 const BOOLEAN_FLAGS = ['json', 'no-render', 'no-open', 'full', 'help', 'render-only', 'rules-only', 'no-stale-check', 'all'];
@@ -49,19 +51,24 @@ Analyst support
 Questions (deterministic, from model.json; text output is compact, prefer it to --json)
   query summary | communication | flows | unknowns | validation [--limit N]
   query usecases [term]                    what the code does, step by step, with file:line
-  query guide                              concepts, where to change what, decisions, reading order
+  query guide                              concepts, where to change what, decisions, reading order, how to run and test
+  query workflow                           every command, alternative, test and pipeline found, with file:line
+  query calls [file|path|unit]             requests the code sends to an API, by the file that sends them
   query env [component]                    environment variables: where read, where set, what if missing
   query risks [component] [--min critical|high|medium|low] [--all]
                                            engineering risks, worst first (--all includes accepted ones)
-  query dependents <component> [--depth N] [--kind k1,k2|all]   (default kinds: runtime-call,async-message)
-  query dependencies <component> [--depth N] [--kind k1,k2|all]
+  query dependents <component|file> [--depth N] [--kind k1,k2|all]   (default kinds: runtime-call,async-message;
+                                           for a file: the files that import it)
+  query dependencies <component|file> [--depth N] [--kind k1,k2|all]
   query path <from> <to> [--kind ...]      runtime paths, route-checked through gateways
   query endpoint <component> ["METHOD /path"]
                                            a unit's endpoints; with one: who calls it and what it triggers
-  query show <component> | query find <text>
+  query show <component>
+  query find <text>                        components, rules, cautions, variables, endpoints, use case steps and guide entries
   query where <file>                       which unit/module owns a file, and what cites it
-  query impact [files...] [--diff <ref>] [--depth N]
-                                           what a change touches (default: uncommitted changes vs HEAD)
+  query impact [files... | file#name] [--diff <ref>] [--depth N]
+                                           what a change touches: units, and the files, screens, areas and use cases
+                                           that import it (default: uncommitted changes vs HEAD)
 
 Options
   --out <dir>      output directory (default: ./.archimaps)
@@ -150,10 +157,15 @@ function assemble(P, base, prev) {
     validated.validation.suppressed = merged.mergeNotes.suppressed;
     validated.validation.orphanAnnotations = merged.mergeNotes.orphanAnnotations;
     for (const id of merged.mergeNotes.unevidencedAnnotations) validated.validation.warnings.push(`${id}: responsibilities annotation has no evidence, so \`stale\` cannot tell when it goes out of date`);
-    validated.validation.warnings.push(...(merged.mergeNotes.areaWarnings || []));
+    validated.validation.warnings.push(...(merged.mergeNotes.areaWarnings || []), ...merged.mergeNotes.duplicates);
     delete validated.mergeNotes;
   }
-  validated.validation.warnings.push(...finishRisks(validated, config));
+  validated.validation.warnings.push(...finishRisks(validated, config, merged.mergeNotes?.unmatchedSuppress));
+  if (overlay) {
+    const gaps = unexplained(validated, base.codeIndex);
+    if (gaps.length) validated.unexplained = gaps;
+    for (const s of strayedSteps(validated, base.codeIndex)) validated.validation.warnings.push(`${s.useCase}: step ${s.step} "${s.title}" cites ${s.file}, which no import path ties to any other step. Check that it belongs to this flow (U2)`);
+  }
   validated.changelog = changelog(prev, validated);
   if (prev && validated.changelog.summary === 'No architectural changes.' && prev.changelog && !prev.changelog.firstRun) validated.changelog.previous = prev.changelog.summary;
   validated.generator = { name: 'archimaps', version: VERSION, analyst: Boolean(overlay), declared: Boolean(config?.declare) };
@@ -192,6 +204,8 @@ function summarize({ model, rules }, P) {
     limitations: model.limitations,
     analystOverlay: model.generator.analyst,
     explained: explained(model),
+    ...(model.unexplained?.length ? { largestUnexplainedFiles: model.unexplained.map((f) => `${f.file} (${f.lines} lines${f.importedBy ? `, imported by ${f.importedBy}` : ''})`) } : {}),
+    ...(model.validation.orphanAnnotations?.length ? { orphanAnnotations: model.validation.orphanAnnotations } : {}),
   };
 }
 
@@ -229,6 +243,7 @@ function brief(model, base) {
     else if (c.properties.keyFiles?.length) out.push(`  - key files: ${keys(c.properties.keyFiles)}`);
     mods(c.id, '    ');
     if (c.interfaces?.length) out.push(`  - interfaces: ${c.interfaces.slice(0, 15).map((i) => `${i.method} ${i.path}`).join(', ')}${c.interfaces.length > 15 ? ' …' : ''}`);
+    if (c.calls?.length) out.push(`  - calls to an API: ${c.calls.length} from ${new Set(c.calls.map((x) => x.evidence[0].file)).size} file(s), e.g. ${c.calls.slice(0, 6).map((x) => `${x.method} ${x.path}`).join(', ')} (all: \`query calls\`)`);
     if (c.env?.length) out.push(`  - environment: ${c.env.map((v) => `${v.name} (${v.reads[0]?.file}:${v.reads[0]?.line})`).join(', ')}`);
     if (c.entities?.length) out.push(`  - entities: ${c.entities.slice(0, 40).map((e) => e.name + (e.references?.length ? ` → ${e.references.map((r) => r.to).join('/')}` : '')).join(', ')}${c.entities.length > 40 ? ' …' : ''}`);
     return out.join('\n');
@@ -240,6 +255,10 @@ function brief(model, base) {
   const rels = base.relations.filter((x) => x.kind !== 'code-dependency');
   capped(L, rels, (r) => `- ${r.id} ${r.confidence}${r.labels?.length ? ' (' + r.labels.join(', ') + ')' : ''}${r.rationale ? ' — ' + r.rationale : ''}`, '`query communication`, `query dependents <x> --kind all`');
   L.push(`\nCode dependencies: ${base.relations.filter((x) => x.kind === 'code-dependency').length} (see \`query dependencies <unit> --kind code-dependency\`)`);
+  if (base.contracts?.length) {
+    L.push('\n## gRPC contracts (from the generated stubs; a side with no unit is for you to find)');
+    capped(L, base.contracts, (c) => `- ${c.service}: served by ${c.servers.map((x) => x.unit).join(', ') || '?'}; called by ${c.clients.map((x) => x.unit).join(', ') || '?'}`, '`query impact <file.proto>`');
+  }
   L.push('\n## Unknowns to investigate');
   capped(L, base.unknowns, (u) => `- ${u.subject}: ${u.reason}${u.evidence?.[0] ? ' (' + u.evidence[0].file + ':' + u.evidence[0].line + ')' : ''}`, '`query unknowns`');
   const risks = model?.risks || base.risks || [];
@@ -251,6 +270,7 @@ function brief(model, base) {
     const c = coverage(model);
     L.push('\n## Explained so far');
     L.push(`Units ${c.units}, modules ${c.modules}, areas ${c.areas}, use cases ${c.useCases}, lifecycles ${c.lifecycles}.${c.missing.length ? ` Missing: ${c.missing.join(', ')}.` : ''}`);
+    if (model.unexplained?.length) L.push(`Largest files that no rule, caution or step cites: ${model.unexplained.map((f) => `${f.file} (${f.lines})`).join(', ')}`);
     if (c.undocumentedModules.length) L.push(`Modules without responsibilities: ${c.undocumentedModules.join(', ')}`);
   }
   L.push('\n## Limitations');
@@ -289,7 +309,27 @@ function gitChangedFiles(baseDir, ref) {
   };
   const files = git('diff', '--name-only', '--relative', ref || 'HEAD');
   if (!ref) files.push(...git('ls-files', '--others', '--exclude-standard'));
-  return [...new Set(files)].map((f) => path.resolve(baseDir, f));
+  return [...new Set(files.filter((f) => !/(^|\/)\.archimaps\//.test(f)))].map((f) => path.resolve(baseDir, f));
+}
+
+/** Lines of the working tree that a diff touches: absolute path -> [[from, to]]. A file that only lost lines is left out (it counts as a whole). */
+function gitChangedLines(baseDir, ref) {
+  const r = spawnSync('git', ['-C', baseDir, 'diff', '-U0', '--no-color', '--no-ext-diff', '--relative', ref || 'HEAD'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const out = new Map();
+  if (r.status !== 0) return out;
+  let file = null;
+  const whole = new Set();
+  for (const l of r.stdout.split('\n')) {
+    const f = l.match(/^\+\+\+ (?:b\/)?(.+?)\t?$/);
+    if (f) file = f[1] === '/dev/null' ? null : path.resolve(baseDir, f[1]);
+    const h = file && l.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/);
+    if (!h) continue;
+    const n = h[2] === undefined ? 1 : Number(h[2]);
+    if (!n) whole.add(file);
+    else (out.get(file) || out.set(file, []).get(file)).push([Number(h[1]), Number(h[1]) + n - 1]);
+  }
+  for (const f of whole) out.delete(f);
+  return out;
 }
 
 /**
@@ -330,10 +370,12 @@ function status(args, P) {
   if (!overlay) analyst = { state: 'not-run' };
   else {
     const st = staleReport(overlay, base, model, base.project.roots, P.baseDir, { sourceFiles });
-    analyst = st.needsAnalyst
+    analyst = st.needsAnalyst && (st.changedFiles.length || st.reshapedUnits.length || st.orphanAnnotations.length || st.newComponents.length)
       ? { state: 'stale', changedFiles: st.changedFiles.length, staleItems: st.staleItems.length, reshapedUnits: st.reshapedUnits.length, newComponents: st.newComponents.length, unannotatedServices: st.unannotatedServices.length }
       : { state: 'current' };
-    if (st.needsAnalyst) warnings.push('The semantic pass (responsibilities, named flows) may be out of date. Run `archimaps stale` and re-run the analyst on what it lists.');
+    const moved = st.changedFiles.length || st.reshapedUnits.length || st.orphanAnnotations.length || st.newComponents.length;
+    if (moved) warnings.push('The semantic pass (responsibilities, named flows) may be out of date. Run `archimaps stale` and re-run the analyst on what it lists.');
+    else if (st.unannotatedServices.length) warnings.push(`The semantic pass is current, but does not describe ${st.unannotatedServices.length} unit(s): ${st.unannotatedServices.slice(0, 5).join(', ')}${st.unannotatedServices.length > 5 ? ', …' : ''}.`);
   }
 
   const builtWith = model.generator?.version;
@@ -519,14 +561,23 @@ async function main() {
       const { overlay: sealed, report } = sealOverlay(overlay, base.project.roots, P.baseDir, { baseModel: base, sourceFiles: inventory?.sourceFiles });
       writeFile(P.analysis, JSON.stringify(sealed, null, 2) + '\n');
       const L = [`Sealed ${path.relative(process.cwd(), P.analysis)}: ${Object.keys(sealed.basedOn).length} cited file(s), ${Object.keys(sealed.basedOnUnits || {}).length} unit fingerprint(s).`];
-      if (report.filled.length) {
-        L.push(`\nSnippets filled from the cited line (${report.filled.length}). Check that each line proves its claim:`);
-        for (const f of report.filled) L.push(`- ${f.at}  ${f.snippet}   ← ${f.owner}`);
-      }
       if (report.relocated.length) L.push(`\nRelocated (${report.relocated.length}): ${report.relocated.map((r) => `${r.from} → line ${r.to}`).join(', ')}`);
       if (report.unmatched.length) {
         L.push(`\nUnmatched evidence (${report.unmatched.length}); build will drop it. Fix the line or snippet:`);
         for (const u of report.unmatched) L.push(`- ${u.at}${u.snippet ? `  "${u.snippet}"` : ''}   ← ${u.owner}`);
+      }
+      if (report.empty.length) {
+        L.push(`\nCited lines that prove nothing, a brace or a blank (${report.empty.length}). Cite the line that carries the claim:`);
+        for (const u of report.empty) L.push(`- ${u.at}  "${u.snippet}"   ← ${u.owner}`);
+      }
+      if (report.toCheck.length) {
+        L.push(`\nCounts and absolutes to check with a command (${report.toCheck.length}). One cited line cannot prove them; count, grep, or reword:`);
+        for (const c of report.toCheck.slice(0, 60)) L.push(`- ${c.id}: ${c.why} in "${c.text}"`);
+        if (report.toCheck.length > 60) L.push(`- … ${report.toCheck.length - 60} more (--json)`);
+      }
+      if (report.filled.length) {
+        L.push(`\nSnippets filled from the cited line (${report.filled.length}). Check that each line proves its claim:`);
+        for (const f of report.filled) L.push(`- ${f.at}  ${f.snippet}   ← ${f.owner}`);
       }
       print({ sealed: path.relative(process.cwd(), P.analysis), ...report }, L.join('\n'));
       return;
@@ -545,12 +596,25 @@ async function main() {
         const changed = changedSinceBuild(model, P.baseDir);
         if (changed.length) console.error(`⚠ archimaps: ${changed.length} evidence file(s) changed since the model was built (${changed.slice(0, 3).join(', ')}${changed.length > 3 ? ', …' : ''}). Answers may be out of date; run \`archimaps run\` to refresh.`);
       }
-      const q = createQuery(model, { baseDir: P.baseDir });
+      const q = createQuery(model, {
+        baseDir: P.baseDir,
+        codeIndex: () => {
+          const c = readJson(P.config, {}) || {};
+          return readCodeIndex(model.project.roots.map((r) => path.resolve(P.baseDir, r.path)), { baseDir: P.baseDir, exclude: c.exclude, include: c.include, scanTestDirs: Boolean(c.scanTestDirs) });
+        },
+        fileText: function* (root) {
+          const c = readJson(P.config, {}) || {};
+          for (const f of walk(root.abs, { exclude: c.exclude, include: c.include, scanTestDirs: true }).files) {
+            if (f.gitignored || /(^|\/)\.env/.test(f.rel)) continue;
+            yield { file: f.rel, text: fs.readFileSync(f.abs, 'utf8') };
+          }
+        },
+      });
       const sub = args._.shift();
       const kinds = args.kind ? String(args.kind).split(',') : undefined;
       const depth = args.depth ? Number(args.depth) : undefined;
       let res;
-      if (sub === 'dependents' || sub === 'dependencies') res = q[sub](args._.join(' '), { depth: depth || 1, kinds });
+      if (sub === 'dependents' || sub === 'dependencies') res = q[sub](args._.join(' '), { depth: depth || 1, kinds, cwd: process.cwd() });
       else if (sub === 'path') res = q.path(args._[0], args._[1], kinds ? { kinds } : undefined);
       else if (sub === 'endpoint') {
         if (!args._.length) throw new Error('Usage: query endpoint <component> ["METHOD /path"]');
@@ -562,11 +626,15 @@ async function main() {
         res = q.where(args._.join(' '), process.cwd());
       } else if (sub === 'impact') {
         const files = args._.length ? args._.map((f) => path.resolve(process.cwd(), f)) : gitChangedFiles(P.baseDir, typeof args.diff === 'string' ? args.diff : undefined);
-        res = q.impact(files, { depth: depth || 2, kinds: kinds || DEFAULT_DEP_KINDS });
+        // Line numbers of a diff between two commits hold for the working tree only when the second one is checked out.
+        const lines = args._.length ? null : gitChangedLines(P.baseDir, typeof args.diff === 'string' ? args.diff : undefined);
+        res = q.impact(files, { depth: depth || 2, kinds: kinds || DEFAULT_DEP_KINDS, lines });
       } else if (sub === 'communication') res = q.communication();
       else if (sub === 'flows') res = model.flows;
       else if (sub === 'usecases') res = q.useCases(args._.join(' ') || undefined);
       else if (sub === 'guide') res = q.guide();
+      else if (sub === 'workflow') res = { workflow: model.workflow, pipelines: model.components.filter((c) => c.kind === 'pipeline') };
+      else if (sub === 'calls') res = q.calls(args._.join(' ') || undefined);
       else if (sub === 'env') res = q.env(args._.join(' ') || undefined);
       else if (sub === 'unknowns') res = q.unknowns();
       else if (sub === 'validation') res = q.validation(args.limit ? Number(args.limit) : 20);

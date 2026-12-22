@@ -36,7 +36,7 @@ The point of the model is that you answer from it instead of re-reading the code
 
 - **Never `Read` `.archimaps/model.json`, `.archimaps/index.html` or `.archimaps/cache/*`.** The model grows to megabytes on real systems and the map is ~2.5 MB. Use `query`.
 - **Prefer text output.** `query … --json` is several times larger. If you need JSON, add `--fields id,name,kind,confidence`.
-- **Start from `.archimaps/architecture.md`** when it exists (≈ 2–5k tokens): what the system is, concepts, modules, business rules, use cases, where to change what, stores, communication and open questions. Use `query` for details.
+- **Start from `.archimaps/architecture.md`** when it exists (≈ 5–10k tokens): what the system is, concepts, modules, business rules, use cases, where to change what, how to run and test, stores, communication and open questions. Use `query` for details.
 - If a query prints `⚠ … changed since the model was built`, run `archimaps run` before trusting the answer.
 - When an existing `.archimaps/` may be old (a new session, a fresh checkout), run `archimaps status` first. If it says `outdated`, follow **Update** before answering.
 
@@ -62,6 +62,7 @@ Test, fixture and example folders (`tests/`, `__tests__/`, `fixtures/`, `example
 | "Show the infrastructure map", "mostre o fluxo de dados" | If `.archimaps/model.json` exists: `archimaps open --view infra` (or `system`, `service`, `dataflow`). Otherwise Generate first. |
 | "How do the services communicate?" | `archimaps query communication`, then explain it, citing confidence and evidence |
 | "What depends on X?", "quem depende de X?" | `archimaps query dependents "X" [--depth 2]` |
+| "Who uses this file?", "quem usa este arquivo?" | `archimaps query dependents <file>` (the files that import it) or `archimaps query impact <file>` (everything it reaches, and the tests that cover it). For a `.proto`, `impact` lists who serves and calls each service |
 | "What does X depend on?" | `archimaps query dependencies "X"` |
 | "How does data get from A to B?" | `archimaps query path "A" "B"` and `archimaps query flows` |
 | "Who calls this endpoint?", "what does `POST /orders` trigger?" | `archimaps query endpoint "<unit>" "POST /orders"` (without the endpoint, it lists them). Callers are matched on recorded request paths; what it goes through and triggers is **inferred** from the files the handler's imports reach, not from a call graph: say so. To show it, `archimaps open --request "POST /orders"` opens its sequence diagram. |
@@ -69,10 +70,12 @@ Test, fixture and example folders (`tests/`, `__tests__/`, `fixtures/`, `example
 | "What happens in the code when a user does X?" | `archimaps query usecases "X"` (each step has its file:line), then `archimaps open --usecase <id>` |
 | "Where is the rule for X?", "where do I change X?" | `archimaps query guide` (Where to change what) and `archimaps query find "X"`; `query show <module or area>` lists its rules, cautions and key files |
 | "Which environment variables does it need?" | `archimaps query env [unit]`: what each is for, where it is read and set, what happens without it |
+| "Which endpoints does this screen call?", "who calls `/queues` in the front end?" | `archimaps query calls "<file, path or unit>"` |
+| "How do I run, test or deploy this?", "como rodo o projeto?" | The section "Run, test, ship" at the top of `architecture.md`; `archimaps query workflow` has every command, alternative, test and pipeline. The commands are quoted from the repository and were not executed: say so. Give one alternative ("Option 2: local cluster"), not all of them in a row. |
 | "Walk me through the checkout flow", "show me how a request goes through" | `archimaps open --view dataflow --flow <flow-id>` (ids from `query flows`): the map opens its sequence diagram, with a switch to the map. For a use case, `open --usecase <id>`. In the map, **Find path** on a component does the same for any two components. |
 | "Tell me about X" | `archimaps query show "X"`, then `archimaps open --focus <id>` if useful |
 | "What owns this file?", "where does this code live?" | `archimaps query where <file>` |
-| "What does my change / this PR affect?", "o que esta mudança afeta?" | `archimaps query impact` (uncommitted changes), `--diff main...HEAD` (a branch), or `query impact <files…>` |
+| "What does my change / this PR affect?", "o que esta mudança afeta?" | `archimaps query impact` (uncommitted changes), `--diff main...HEAD` (a branch), or `query impact <files…>`. For one function, `query impact "<file>#<name>"`; a diff is narrowed to the functions it touches |
 | "Is anything insecure or bad practice here?", "tem algum risco de segurança?", "what should we fix first?" | `archimaps query risks` (worst first; `--min high` to narrow, `query risks "X"` for one component). Each risk has a severity (`critical`, `high`, `medium`, `low`), the lines that prove it, why it matters and how to fix it. Report the critical and high ones by name, with file:line, and the counts of the rest. In the map: the shield button, or `archimaps open` then **R**. Archimaps checks configuration and the shape of the architecture, plus what the analyst proved in the code: it is not a full security scanner, so say so if asked for an audit. |
 | "Why was something dropped?", "what's uncertain?" | `archimaps query validation`, `archimaps query unknowns` |
 | "Give me a diagram for the docs / the PR" | `archimaps export --format mermaid [--view system\|service\|dataflow\|infra]` or `--format structurizr` (C4). Add `--file <path>` to write it. |
@@ -89,7 +92,7 @@ Always answer from `query` output, never from memory of the code. Quote the conf
 
 - `dependents` / `dependencies` default to **runtime** relations (`runtime-call`, `async-message`). Add `--kind all` to include `config` and `deployment`, or `--kind code-dependency` for imports. Async messages follow the data: the dependents of a publisher are its topic and the topic's consumers. Entries at depth 2 or more say `via <hop>`.
 - `path` returns runtime paths, shortest first, plus up to two alternatives. Through a gateway, the request path must match the route the gateway forwards. If it could not be checked, the answer says `route through <gateway> not verified`; repeat that caveat. A path is reachability built from evidenced hops, not observed traffic: say so when it matters.
-- `impact` lists the changed units, what depends on them at runtime (depth 2), and the named flows they take part in. Files outside any unit are mapped through the components that cite them (e.g. `docker-compose.yml`).
+- `impact` lists the changed units, what depends on them at runtime (depth 2), the named flows they take part in, and what reaches the changed files through imports: files, tests, use cases, areas, screens and requests. Inside a single unit, that second part is the answer. In JavaScript, TypeScript, Go and Python it follows the names each file takes from the changed one, statement by statement, so `file#name` gives the narrowest answer; other languages count the whole file. A data file (JSON, YAML, a template) lists who writes its name or its ids. An import shows what *can* be affected: start with the direct ones, and say so. Files outside any unit are mapped through the components that cite them (e.g. `docker-compose.yml`).
 
 ## Generate
 
@@ -175,6 +178,7 @@ For pull requests, `archimaps query impact --diff <base>...HEAD` gives reviewers
   - `model-ops.mjs`: overlay merge, changelog, seal, staleness
   - `provenance.mjs`: git commit of a build, model fingerprint in the map (`status`)
   - `validate.mjs`: Validation Engine
+  - `file-impact.mjs`, `symbols.mjs`: what reaches a file, or one name in it, through imports read from the working tree
   - `query.mjs`: queries (paths, impact, where, compact JSON)
   - `context.mjs`, `render.mjs`, `export.mjs`: architecture.md, the HTML map (with redacted code around each evidence line), Mermaid/Structurizr
   - `rules.mjs`: `forbid` rules for `check`

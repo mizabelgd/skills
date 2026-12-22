@@ -20,6 +20,10 @@ export const TEST_DIR_NAMES = new Set([
   'testdata', 'test-data', 'mocks', '__mocks__', 'examples', 'example', 'samples',
 ]);
 
+export const TEST_FILE = /(\.|_)(test|spec|e2e|cy)\.([cm]?[jt]sx?|vue|svelte|py|dart|php|exs?)$|^test_.*\.py$|_test\.go$|Tests?\.(cs|java|kt)$|_spec\.rb$/;
+const LOCKFILE = /^(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?)$/;
+const MAX_TEST_FILES = 20000;
+
 // An installed agent skill inside another tool folder, e.g. `.github/skills/<name>/SKILL.md`.
 const AGENT_SKILL_DIR = /(^|\/)\.[^/]+\/(?:.+\/)?skills\/[^/]+$/;
 
@@ -96,7 +100,23 @@ export function walk(rootAbs, options = {}) {
   const maxBytes = options.maxBytes || MAX_FILE_BYTES;
   const excludedDirs = new Set(DEFAULT_EXCLUDES);
   const files = [];
-  const skipped = { ignored: 0, large: [], binary: 0, testDirs: [] };
+  const skipped = { ignored: 0, large: [], binary: 0, testDirs: [], testFiles: [], lockfiles: [], testProjects: [] };
+
+  /** Test files of a folder that is not scanned, by name alone. */
+  function listTests(dirAbs, relDir) {
+    let entries;
+    try {
+      entries = fs.readdirSync(dirAbs, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (e.isSymbolicLink() || skipped.testFiles.length >= MAX_TEST_FILES) continue;
+      if (e.isDirectory()) {
+        if (!excludedDirs.has(e.name) && !/^(__)?(fixtures?|testdata|test-data|mocks?|examples?|samples)(__)?$/i.test(e.name)) listTests(path.join(dirAbs, e.name), `${relDir}/${e.name}`);
+      } else if (TEST_FILE.test(e.name)) skipped.testFiles.push(toPosix(`${relDir}/${e.name}`));
+    }
+  }
 
   function visit(dirAbs, relDir, rules) {
     let entries;
@@ -117,6 +137,14 @@ export function walk(rootAbs, options = {}) {
         if (fs.existsSync(path.join(dirAbs, e.name, 'pyvenv.cfg'))) continue;
         if (!options.scanTestDirs && TEST_DIR_NAMES.has(e.name.toLowerCase())) {
           skipped.testDirs.push(toPosix(rel));
+          // How the end-to-end tests are started is written in their own project file.
+          if (/^(e2e|tests?|cypress|playwright)$/i.test(e.name))
+            for (const f of ['package.json', 'project.json']) {
+              const abs = path.join(dirAbs, e.name, f);
+              const st = fs.statSync(abs, { throwIfNoEntry: false });
+              if (st?.isFile() && st.size <= maxBytes) skipped.testProjects.push({ rel: toPosix(`${rel}/${f}`), abs, size: st.size, commandsOnly: true });
+            }
+          if (!/^(__)?(fixtures?|testdata|test-data|mocks?|examples?|samples)(__)?$/i.test(e.name)) listTests(path.join(dirAbs, e.name), rel);
           continue;
         }
         if (AGENT_SKILL_DIR.test(rel) && fs.existsSync(path.join(dirAbs, e.name, 'SKILL.md'))) {
@@ -140,6 +168,7 @@ export function walk(rootAbs, options = {}) {
         }
         if (excludeGlobs.some((re) => re.test(rel))) continue;
         if (includeGlobs.length && !includeGlobs.some((re) => re.test(rel))) continue;
+        if (LOCKFILE.test(e.name)) skipped.lockfiles.push(toPosix(rel)); // which package manager; the content is not read
         const ext = e.name.includes('.') ? e.name.split('.').pop().toLowerCase() : '';
         if (BINARY_EXT.has(ext)) {
           skipped.binary++;
@@ -151,6 +180,7 @@ export function walk(rootAbs, options = {}) {
           skipped.large.push(rel);
           continue;
         }
+        if (TEST_FILE.test(e.name)) skipped.testFiles.push(toPosix(rel));
         files.push({ rel: toPosix(rel), abs, size, ...(gitignored ? { gitignored } : {}) });
       }
     }

@@ -3,9 +3,9 @@ import { traceRequests } from './requests.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mergeEvidence, sha1, byId, uniq, slug } from './util.mjs';
-import { RULES } from './risk-rules.mjs';
+import { RULES, SEVERITIES } from './risk-rules.mjs';
 import { makeEvidenceChecker } from './validate.mjs';
-import { applyInsights, buildAreas, insightClaims } from './insights.mjs';
+import { applyInsights, buildAreas, claimsToCheck, insightClaims } from './insights.mjs';
 
 const UNIT_KINDS = ['service', 'frontend', 'application', 'library', 'function'];
 
@@ -16,7 +16,7 @@ const UNIT_KINDS = ['service', 'frontend', 'application', 'library', 'function']
 export function mergeModel(base, overlay = null, config = null) {
   const { codeIndex, ...rest } = base; // measured into area relations below; never part of the model
   const model = structuredClone(rest);
-  const notes = { suppressed: [], orphanAnnotations: [], unevidencedAnnotations: [], declared: 0, analystComponents: 0, analystRelations: 0, analystFlows: 0, analystRisks: 0 };
+  const notes = { suppressed: [], unmatchedSuppress: [], duplicates: [], orphanAnnotations: [], unevidencedAnnotations: [], declared: 0, analystComponents: 0, analystRelations: 0, analystFlows: 0, analystRisks: 0 };
   model.risks ||= [];
   const comps = new Map(model.components.map((c) => [c.id, c]));
   const rels = new Map(model.relations.map((r) => [r.id, r]));
@@ -25,8 +25,21 @@ export function mergeModel(base, overlay = null, config = null) {
     if (overlay.project?.description) model.project.description = overlay.project.description;
     for (const s of overlay.suppress || []) {
       if (!s?.id || !s.reason) continue;
+      const question = /^unknown:\s*(.+)$/.exec(s.id)?.[1];
+      if (question && model.unknowns.some((u) => u.subject === question)) {
+        model.unknowns = model.unknowns.filter((u) => u.subject !== question);
+        notes.suppressed.push({ id: s.id, reason: s.reason, by: 'analyst' });
+        continue;
+      }
       const target = comps.get(s.id) || rels.get(s.id) || model.flows.find((f) => f.id === s.id) || model.risks.find((k) => k.id === s.id);
-      if (!target) continue;
+      if (!target) {
+        notes.unmatchedSuppress.push({ id: s.id, reason: s.reason });
+        continue;
+      }
+      if (s.id.startsWith('unresolved:')) {
+        const froms = base.relations.filter((r) => r.to === s.id).map((r) => comps.get(r.from)?.name);
+        model.unknowns = model.unknowns.filter((u) => !froms.some((f) => u.subject === `${f} → ${target.tech?.[0]}`));
+      }
       comps.delete(s.id);
       rels.delete(s.id);
       model.flows = model.flows.filter((f) => f.id !== s.id);
@@ -39,6 +52,8 @@ export function mergeModel(base, overlay = null, config = null) {
       if (prev) {
         comps.set(c.id, { ...prev, ...c, evidence: mergeEvidence(prev.evidence, c.evidence || []), confidence: c.confidence || prev.confidence, origin: prev.origin, properties: { ...prev.properties, ...(c.properties || {}) } });
       } else {
+        const same = [...comps.values()].find((x) => x.origin !== 'analyst' && x.kind === c.kind && (x.parent || null) === (c.parent || null) && x.name.toLowerCase() === String(c.name).toLowerCase());
+        if (same) notes.duplicates.push(`${c.id}: the scan already has "${same.name}" as ${same.id}; annotate that one instead of adding a second component`);
         comps.set(c.id, { tech: [], properties: {}, ...c, evidence: c.evidence || [], origin: 'analyst' });
         notes.analystComponents++;
       }
@@ -53,6 +68,8 @@ export function mergeModel(base, overlay = null, config = null) {
         notes.analystRelations++;
       }
     }
+    resolveTargets(comps, rels, model, notes);
+    answerUnknowns(comps, rels, model, notes);
     const areas = buildAreas(overlay, base, codeIndex);
     for (const c of areas.components) if (!comps.has(c.id)) comps.set(c.id, c);
     for (const r of areas.relations) rels.set(r.id, r);
@@ -86,7 +103,8 @@ export function mergeModel(base, overlay = null, config = null) {
     for (const u of overlay.unknowns || []) model.unknowns.push({ ...u, origin: 'analyst' });
     for (const k of overlay.risks || []) {
       if (!k || typeof k !== 'object') continue;
-      model.risks.push(analystRisk(k));
+      const risk = absorb(analystRisk(k), model, notes); // it may replace model.risks
+      model.risks.push(risk);
       notes.analystRisks++;
     }
     for (const l of overlay.limitations || []) model.limitations.push(l);
@@ -110,6 +128,7 @@ export function mergeModel(base, overlay = null, config = null) {
     }
   }
 
+  followRenames(comps, base, model);
   traceRequests([...comps.values()], codeIndex);
   model.components = [...comps.values()].sort(byId);
   model.relations = [...rels.values()].sort(byId);
@@ -117,6 +136,73 @@ export function mergeModel(base, overlay = null, config = null) {
   model.limitations = uniq(model.limitations);
   model.mergeNotes = notes;
   return model;
+}
+
+/** What the scanner named after a unit (its image, its open questions) follows the unit's new name. */
+function followRenames(comps, base, model) {
+  for (const was of base.components) {
+    const now = comps.get(was.id);
+    if (!now || !UNIT_KINDS.includes(was.kind) || now.name === was.name) continue;
+    for (const c of comps.values()) if (c.origin === 'scanner' && c.kind === 'container' && c.name === `${was.name} image`) c.name = `${now.name} image`;
+    for (const u of model.unknowns) if (u.origin !== 'analyst' && u.related?.[0] === was.id && u.subject.startsWith(`${was.name} `)) u.subject = now.name + u.subject.slice(was.name.length);
+  }
+}
+
+/** The analyst names the store a unit reaches: the scanner's "target unknown" placeholder for the same technology goes away. */
+function resolveTargets(comps, rels, model, notes) {
+  const lower = (list) => (list || []).map((t) => String(t).toLowerCase());
+  for (const c of [...comps.values()]) {
+    if (!c.id.startsWith('unresolved:') || !(c.tech || []).length) continue;
+    const into = [...rels.values()].filter((r) => r.to === c.id);
+    const named = (r) => [...rels.values()].find((x) => x.origin === 'analyst' && x.confidence === 'confirmed' && x.from === r.from && x.kind === r.kind && !x.to.startsWith('unresolved:') && lower([...(comps.get(x.to)?.tech || []), x.protocol]).some((t) => lower(c.tech).includes(t)));
+    const targets = into.map(named);
+    if (!into.length || !targets.every(Boolean)) continue;
+    comps.delete(c.id);
+    for (const r of into) rels.delete(r.id);
+    model.unknowns = model.unknowns.filter((u) => !into.some((r) => u.subject === `${comps.get(r.from)?.name} → ${c.tech[0]}`));
+    model.risks = model.risks.filter((k) => !(k.components || []).includes(c.id) || k.rule !== 'OPS-UNRESOLVED-TARGET');
+    notes.suppressed.push({ id: c.id, reason: `The analyst names the target: ${uniq(targets.map((x) => x.to)).join(', ')}`, by: 'analyst' });
+  }
+}
+
+/** "X → PostgreSQL: no configuration was found" is no longer a question once the analyst proved what X reaches. */
+function answerUnknowns(comps, rels, model, notes) {
+  const inside = (id, unit) => {
+    for (let c = comps.get(id); c; c = comps.get(c.parent)) if (c.id === unit) return true;
+    return false;
+  };
+  model.unknowns = model.unknowns.filter((u) => {
+    const what = u.origin !== 'analyst' && u.related?.[0] && (u.subject.match(/ → (.+)$/) || [])[1];
+    if (!what) return true;
+    const answer = [...rels.values()].find((r) => {
+      if (r.origin !== 'analyst' || r.confidence !== 'confirmed' || r.kind !== 'runtime-call' || !inside(r.from, u.related[0])) return false;
+      const to = comps.get(r.to);
+      if (!to || to.id.startsWith('unresolved:')) return false;
+      if (what === 'API') return ['external-api', 'service', 'gateway', 'application', 'function'].includes(to.kind) && !/grpc/i.test(r.protocol || '');
+      return (to.tech || []).some((t) => t.toLowerCase() === what.toLowerCase());
+    });
+    if (answer) notes.suppressed.push({ id: `unknown: ${u.subject}`, reason: `The analyst names the target: ${answer.to}`, by: 'analyst' });
+    return !answer;
+  });
+}
+
+/**
+ * An analyst risk that cites the line of a scanner finding explains that finding: one entry, with the places of both and the
+ * higher severity, so that explaining a risk never lowers it.
+ */
+function absorb(risk, model, notes) {
+  if (risk.category !== 'security') return risk;
+  const first = model.project.roots[0].id;
+  const at = (e) => `${e.root || first}/${e.file}:${e.line}`;
+  const cited = new Set(risk.evidence.map(at));
+  for (const r of model.risks.filter((x) => x.origin === 'scanner' && x.category === 'security' && x.evidence.some((e) => cited.has(at(e))))) {
+    model.risks = model.risks.filter((x) => x !== r);
+    risk.evidence = [...risk.evidence, ...r.evidence.filter((e) => !cited.has(at(e)))];
+    risk.components = uniq([...risk.components, ...r.components]);
+    if (SEVERITIES.indexOf(r.severity) < SEVERITIES.indexOf(risk.severity)) risk.severity = r.severity;
+    notes.suppressed.push({ id: r.id, reason: `Explained by the analyst's risk "${risk.title}"`, by: 'analyst' });
+  }
+  return risk;
 }
 
 /**
@@ -164,6 +250,8 @@ export function changelog(prev, next) {
       if (ta !== tb) out.changed.push({ id, field: 'tech', from: y.tech || [], to: x.tech || [] });
       const ia = (y.interfaces || []).map((i) => `${i.method} ${i.path}`).join('|');
       const ib = (x.interfaces || []).map((i) => `${i.method} ${i.path}`).join('|');
+      const calls = (o) => (o.calls || []).map((i) => `${i.method} ${i.path} ${i.evidence[0]?.file}`).join('|');
+      if (calls(x) !== calls(y)) out.changed.push({ id, field: 'calls', from: (y.calls || []).length, to: (x.calls || []).length });
       if (ia !== ib) out.changed.push({ id, field: 'interfaces', from: (y.interfaces || []).length, to: (x.interfaces || []).length });
     }
   }
@@ -190,7 +278,7 @@ function unitFiles(c, sourceFiles, roots) {
  */
 export function sealOverlay(overlay, roots, baseDir, { baseModel = null, sourceFiles = null } = {}) {
   const checker = makeEvidenceChecker({ roots, baseDir });
-  const report = { filled: [], relocated: [], unmatched: [] };
+  const report = { filled: [], relocated: [], unmatched: [], empty: [], toCheck: [] };
   const multi = roots.length > 1;
   const canon = (list, owner) =>
     (list || []).map((e) => {
@@ -202,6 +290,7 @@ export function sealOverlay(overlay, roots, baseDir, { baseModel = null, sourceF
       }
       if (!e.snippet) report.filled.push({ owner, at: loc, snippet: out.snippet });
       else if (out.line !== e.line) report.relocated.push({ owner, from: loc, to: out.line });
+      if (!(e.endLine > e.line) && !/[\p{L}\p{N}]{2,}/u.test(out.snippet || '')) report.empty.push({ owner, at: `${e.root ? e.root + '/' : ''}${out.file}:${out.line}`, snippet: out.snippet || '' }); // a brace or a blank line proves nothing
       const { root, extractor, ...rest } = out;
       return multi || e.root ? { root, ...rest } : rest;
     });
@@ -241,6 +330,19 @@ export function sealOverlay(overlay, roots, baseDir, { baseModel = null, sourceF
       if (list) basedOnUnits[c.id] = { files: list.length, hash: sha1(list.join('\n')) };
     }
   }
+  const texts = new Map();
+  report.toCheck = claimsToCheck(o, (e) => {
+    const root = roots.find((r) => r.id === (e.root || roots[0].id));
+    const abs = root && path.resolve(baseDir, root.path, e.file);
+    if (!texts.has(abs)) {
+      try {
+        texts.set(abs, fs.readFileSync(abs, 'utf8').split(/\r?\n/));
+      } catch {
+        texts.set(abs, []);
+      }
+    }
+    return texts.get(abs).slice(e.line - 1, e.endLine || e.line).join('\n');
+  });
   delete o.basedOn;
   delete o.basedOnUnits;
   return { overlay: { ...o, basedOn, ...(Object.keys(basedOnUnits).length ? { basedOnUnits } : {}) }, report };
@@ -279,7 +381,8 @@ export function staleReport(overlay, baseModel, prevModel, roots, baseDir, { sou
   for (const { id, type, claim } of insightClaims(overlay)) if (cites(claim.evidence) && !report.staleItems.some((x) => x.id === id && x.type === type)) report.staleItems.push({ id, type });
   if (prevModel) {
     const prevIds = new Set(prevModel.components.map((c) => c.id));
-    report.newComponents = baseModel.components.filter((c) => !prevIds.has(c.id)).map((c) => ({ id: c.id, kind: c.kind, name: c.name }));
+    const gone = new Set([...(overlay?.suppress || []), ...(prevModel.validation?.suppressed || [])].map((s) => s.id));
+    report.newComponents = baseModel.components.filter((c) => !prevIds.has(c.id) && !gone.has(c.id)).map((c) => ({ id: c.id, kind: c.kind, name: c.name }));
   }
   // Units whose set of source files changed (files added or removed) since sealing: their
   // responsibilities may no longer be accurate even when no cited line moved.

@@ -72,13 +72,17 @@ function pyName(spec) {
   return m ? m[1].toLowerCase().replace(/_/g, '-') : null;
 }
 
-function requirementsTxt({ code }) {
+function requirementsTxt({ code, lines }) {
   const deps = [];
   code.forEach((l, i) => {
     const t = l.trim();
     if (!t || t.startsWith('-')) return;
     const n = pyName(t);
-    if (n) deps.push({ name: n, dev: false, line: i });
+    // pip-compile writes who asked for a package under it: `# via locust`, or `# via -r requirements.in` when we did
+    const via = [];
+    for (let k = i + 1; k < lines.length && /^\s+#/.test(lines[k]); k++) via.push(lines[k]);
+    const indirect = /#\s*via\b/.test(via.join(' ')) && !/-r\s/.test(via.join(' '));
+    if (n) deps.push({ name: n, dev: false, line: i, ...(indirect ? { indirect } : {}) });
   });
   return { ecosystem: 'pypi', name: null, deps, hasEntry: false };
 }

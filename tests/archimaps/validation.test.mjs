@@ -112,3 +112,27 @@ test('E3: secrets never reach model.json', () => {
   const v = validateModel(mergeModel(base, overlay), { baseDir: dir });
   assert.doesNotMatch(JSON.stringify(v), /sk_live_51HxYz/);
 });
+
+test('E2: a snippet masked by another version still matches; the rest of the line must agree', () => {
+  const { dir, base } = baseModel({ ...FILES, 'src/hash.js': "import { helper } from './b.js';\nconst hashedPassword = await bcrypt.hash(password, 10);\n" });
+  const id = base.components.find((c) => c.kind === 'service').id;
+  const cite = (snippet) => validateModel(mergeModel(base, { annotations: { [id]: { evidence: [{ file: 'src/hash.js', line: 2, snippet }] } } }), { baseDir: dir }).validation;
+  assert.equal(cite('const hashedPassword = *** bcrypt.hash(password, 10);').droppedEvidence.length, 0);
+  assert.equal(cite('const hashedPassword = *** argon2.hash(password, 10);').droppedEvidence.length, 1);
+  assert.equal(cite('***').droppedEvidence.length, 1);
+});
+
+test('a store the analyst names replaces the "target unknown" placeholder and its question', () => {
+  const { dir, base } = baseModel({ 'package.json': JSON.stringify({ name: 'svc', dependencies: { express: '4', pg: '8' } }), 'src/a.js': "import pg from 'pg';\nimport express from 'express';\nconst pool = new pg.Pool();\nexpress().listen(1);\n" });
+  const holder = base.components.find((c) => c.id.startsWith('unresolved:'));
+  assert.ok(holder);
+  const from = base.relations.find((r) => r.to === holder.id).from;
+  const evidence = [{ file: 'src/a.js', line: 3 }];
+  const overlay = (confidence) => ({
+    components: [comp('database:x/orders', { kind: 'database', tech: ['PostgreSQL'], evidence })],
+    relations: [{ from, to: 'database:x/orders', kind: 'runtime-call', confidence, rationale: 'a guess', evidence }],
+  });
+  const has = (v) => [v.components.some((c) => c.id === holder.id), v.unknowns.some((u) => /PostgreSQL/.test(u.subject))];
+  assert.deepEqual(has(validateModel(mergeModel(base, overlay('confirmed')), { baseDir: dir })), [false, false]);
+  assert.deepEqual(has(validateModel(mergeModel(base, overlay('inferred')), { baseDir: dir })), [true, true]);
+});

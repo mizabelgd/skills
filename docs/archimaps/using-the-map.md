@@ -39,7 +39,10 @@ How to ask Archimaps for something, and how to find your way around the map. For
 
 | Request | What happens |
 |---|---|
-| "What does my change affect?" | `query impact` (uncommitted changes) or `--diff main...HEAD` |
+| "What does my change affect?" | `query impact` (uncommitted changes), `--diff main...HEAD`, `query impact <file>`, or `query impact "<file>#<function>"` |
+| "Who uses this file?" | `query dependents src/lib/api.ts` |
+| "Which endpoints does this screen call?" | `query calls QueuesPage` |
+| "How do I run and test this?" | the top of `architecture.md`; `query workflow` for everything found |
 | "Is there anything insecure or bad practice here?" | `query risks`, worst first, with file:line and the fix |
 | "Is the map up to date?" | `status` |
 | "Update the map after my changes." | Rescan, reanalysis of only what went stale, and a changelog |

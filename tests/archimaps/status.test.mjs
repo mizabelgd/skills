@@ -104,7 +104,7 @@ test('provenance: model.json, architecture.md and the map record the commit; the
   assert.equal(model.source[0].uncommitted, 0, '.archimaps/ itself is not an uncommitted change');
   assert.match(model.source[0].committedAt, /^\d{4}-\d{2}-\d{2}T/);
   const md = fs.readFileSync(path.join(root, '.archimaps/architecture.md'), 'utf8');
-  assert.ok(md.includes(`Built from commit ${head.slice(0, 7)}`));
+  assert.ok(md.includes(`from commit ${head.slice(0, 7)}`));
   assert.ok(md.includes('`archimaps status`'));
 
   cli(root, 'run');

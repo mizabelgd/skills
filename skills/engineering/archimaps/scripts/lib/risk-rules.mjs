@@ -88,7 +88,7 @@ export const RULES = {
     category: 'security',
     title: 'Container image runs as root',
     why: 'The final stage of the Dockerfile sets no non-root `USER`, so a compromise of the process gives root inside the container and eases escapes.',
-    fix: 'Create an unprivileged user and add `USER <name>` to the final stage (or use a `:nonroot` base image).',
+    fix: 'Add `USER <name>` to the final stage, with an unprivileged user (create one if the image has none) (or use a `:nonroot` base image).',
   },
   'ARCH-WIDE-FANOUT': {
     severity: 'low',

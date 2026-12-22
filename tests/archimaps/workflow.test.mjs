@@ -75,7 +75,7 @@ test('build writes a compact, deterministic architecture.md', () => {
   const md = fs.readFileSync(path.join(root, '.archimaps/architecture.md'), 'utf8');
   assert.match(md, /^# Microservices: architecture overview/);
   assert.match(md, /## Runtime communication\n- /);
-  assert.match(md, /orders → orders-db: call PostgreSQL/);
+  assert.match(md, /\*\*orders\*\* → .*orders-db \[PostgreSQL/);
   assert.ok(md.length < 6000, `${md.length} chars`);
   cli(root, 'build', '--no-render');
   assert.equal(fs.readFileSync(path.join(root, '.archimaps/architecture.md'), 'utf8'), md, 'no timestamps: rebuilds are byte-identical');

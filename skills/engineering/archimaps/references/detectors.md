@@ -5,13 +5,15 @@ The Discovery Engine runs every detector whose `match(rel, lang)` accepts a file
 | Detector | Files | Facts |
 |---|---|---|
 | `manifests` | package.json, requirements*.txt, pyproject.toml, Pipfile, setup.py, go.mod, pom.xml, build.gradle(.kts), *.csproj, Cargo.toml, composer.json, Gemfile, Nx project.json, Bazel BUILD / BUILD.bazel | `manifest` (name, deps with line numbers, workspaces/modules) |
-| `routes` | source files, *.proto, *.graphql | `route`, `route-mount`: see the frameworks table below |
+| `routes` | source files, *.proto, *.graphql | `route`, `route-mount`: see the frameworks table below. In JavaScript also `verb-call` and `http-binding` (`http-verbs.mjs`): `x.get('/path')` and what each file says `x` is |
 | `clients` | source files, schema.prisma, application*.yml/.properties | `lib-import`, `message`, `http-call`, `env-read`, `endpoint-literal`, `orm-provider` |
 | `imports` | source files | `import` (resolved to a file when relative/aliased), `code-package` (Java/C# packages) |
 | `runtime` | Dockerfile, docker-compose*.yml, .env*, nginx conf, Procfile, application/appsettings/config files, vite/next config | `dockerfile`, `compose-service`, `env-def`, `config-endpoint`, `proxy`, `process`, `orm-provider` |
 | `orchestration` | Kubernetes YAML, Helm Chart.yaml / values | `k8s-workload`, `k8s-service`, `k8s-ingress`, `k8s-config`, `helm-chart`, `helm-values` |
-| `iac` | *.tf, serverless.yml, CI workflows | `tf-resource`, `tf-module`, `tf-provider`, `serverless-fn`, `pipeline` |
-| `entities` | *.sql, schema.prisma, source files | `entity` (tables, ORM models, collections), `entity-ref` (foreign keys: SQL, Prisma, Drizzle, SQLAlchemy, Django) |
+| `iac` | *.tf, serverless.yml, CI workflows | `tf-resource`, `tf-module`, `tf-provider`, `serverless-fn`, `pipeline`, `ci-command` (test, check and release commands of a pipeline, with the folders they run in). A GitHub Actions `pipeline` also says what starts it and which inputs it asks for |
+| `grpc` | *.proto, source files | `proto-service`, `grpc-server` (an implementation is registered), `grpc-client` (a stub is created, and the methods the file calls) |
+| `workflow` | package.json, composer.json, Nx project.json, Makefile, justfile, Taskfile, Dockerfile header comments, README, CONTRIBUTING, development, install, release and deployment documents, .nvmrc and other version files, .env.example | `command` (setup, run, test, check, build, data, ship), `doc-section` (headings about them), `doc-command` (commands in their shell blocks and in steps such as "Run `x`", in order, with the alternative they belong to), `doc-need` (their prerequisites), `doc-env` (variables they list), `doc-pipeline` (the CI workflows a release document names), `tool-version`, `env-example` |
+| `entities` | *.sql, schema.prisma, source files | `entity` (tables, ORM models, collections), `entity-drop` (a table a later migration removes), `entity-ref` (foreign keys: SQL, Prisma, Drizzle, SQLAlchemy, Django) |
 | `hygiene` | source and configuration files, Dockerfile, compose, Kubernetes YAML, key files (lockfiles and minified files skipped) | `risk`: credentials, privileged containers, published data store ports, root images, unpinned images, missing resource limits. The rules are in `references/model.md` → Risks |
 
 ## Frameworks and clients recognised
@@ -43,9 +45,14 @@ Languages with partial coverage (manifests and routes, but fewer clients): Ruby,
   - `application` otherwise.
 - **Modules.** The first directory level below the unit's common source prefix (e.g. `src/`, or `src/main/java/com/acme/orders/`). Requires ≥ 2 such directories. A folder that only holds the source tree (`src/`) is looked through. A module with more than 15 source files is split again into its subfolders that hold at least 3, up to 3 levels deep; the map opens them on demand. Imports made by test files do not count. The layer comes from naming conventions and is marked as such.
 - **Runtime targets** are resolved through declared hosts: compose service names, Kubernetes Service names (mapped by selector), Helm dependencies, Terraform resource names. The value of an environment variable is read from the compose service that *builds* the unit, from `.env*` files in the unit's directory, or from Kubernetes manifests whose image matches the unit (that last one is inferred).
+- **Routes or requests.** In JavaScript, a verb call becomes an endpoint when its receiver is created by a server framework (`express()`, `Router()`, `fastify()`, `new Hono()`…) or typed as one, here or in the file it is imported from. It becomes an API call (`calls` of the unit) when the receiver is an HTTP client or comes from a file that sends requests. When nothing proves either: a framework-like name with a handler, in a unit that depends on a server framework, is an endpoint; a client-like name (`api`, `client`, `http`) is a call, marked `inferred`; anything else is left out.
+- **gRPC.** Generated stubs carry the name of the service, so creating one or registering an implementation is proof. Only services that a `.proto` of the repository declares count. An RPC belongs to the unit that registers its service, not to every unit that keeps a copy of the `.proto`; with one server the call is `confirmed`, with several it is `inferred`. The result is `contracts` in the model.
+- **Route prefixes** follow the routers that mount each other, across files and through local ones (`const api = Router().use(tags)`, `.use('/api', api)`).
+- **First run** quotes the README, and the development guide when there is one. A command that names a script no package.json has is marked. Cleaning up (`down`, `delete`, `db:drop`) is left out.
 - **Managed data stores.** A database URL whose host is outside the repository gives a data store, not an external API; pooled and direct hosts of one provider are one store.
 - **Key files** are ranked by how many files import them, then by being an entry point.
-- **Environment variables** list where the unit's code reads each one and which files set it.
+- **Environment variables** list where the unit's code reads each one and which files set it. Beside the read, `required` says whether the code stops without it (`true`) or has a fallback (`false`); when neither is visible, it is absent. Names checked by a schema over the whole environment (`z.object({ API_URL: … })`) are read, with the prefix the file strips.
+- **Tests are never part of the design**, but `query impact` reads their imports to say which ones reach a file. Go, Java and C# imports name a package, not a file: there it lists the tests of the same package or project and says so.
 - **Fallbacks are explicit.**
   - Exactly one instance of the engine → `inferred`, with a rationale.
   - None or several → an `unresolved:` component (`unverified`) plus an `unknowns` entry.

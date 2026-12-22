@@ -2,7 +2,7 @@
 //   lib-import      - a catalogued library is imported in this file
 //   message         - produce/consume on a topic/queue/subject
 //   http-call       - outbound HTTP call (literal URL, env-configured or relative)
-//   env-read        - environment variable read
+//   env-read        - environment variable read; required: true when the code stops without it, false when it has a fallback
 //   endpoint-literal- connection string literal (postgres://, redis://, ...)
 //   orm-provider    - database engine declared by ORM config (Prisma, Django)
 import { lookup, SCHEME_TECH } from '../catalog.mjs';
@@ -10,7 +10,7 @@ import { CODE_LANGS } from '../source.mjs';
 import { parseEndpoint } from '../util.mjs';
 
 const PY_MODULE = {
-  MySQLdb: 'mysqlclient', kafka: 'kafka-python', confluent_kafka: 'confluent-kafka', aio_pika: 'aio-pika', nats: 'nats-py',
+  grpc: 'grpcio', MySQLdb: 'mysqlclient', kafka: 'kafka-python', confluent_kafka: 'confluent-kafka', aio_pika: 'aio-pika', nats: 'nats-py',
   sentry_sdk: 'sentry-sdk', slack_sdk: 'slack-sdk', 'google.cloud.pubsub': 'google-cloud-pubsub', 'google.cloud.pubsub_v1': 'google-cloud-pubsub',
   'google.cloud.storage': 'google-cloud-storage', 'azure.storage.blob': 'azure-storage-blob', 'azure.servicebus': 'azure-servicebus',
   'paho.mqtt': 'paho-mqtt', firebase_admin: 'firebase-admin', rest_framework: 'djangorestframework',
@@ -37,6 +37,9 @@ const ENV_PATTERNS = [
   /os\.environ\.get\(\s*['"]([\w]+)['"]/g, /os\.environ\[\s*['"]([\w]+)['"]\s*\]/g, /os\.getenv\(\s*['"]([\w]+)['"]/g,
   /os\.Getenv\(\s*"([\w]+)"/g, /os\.LookupEnv\(\s*"([\w]+)"/g, /System\.getenv\(\s*"([\w]+)"/g, /Environment\.GetEnvironmentVariable\(\s*"([\w]+)"/g,
   /\benv\(\s*['"]([A-Z_][\w]*)['"]/g, /ENV\[\s*['"]([\w]+)['"]\s*\]/g, /ENV\.fetch\(\s*['"]([\w]+)['"]/g, /std::env::var\(\s*"([\w]+)"/g,
+  /getenv\(\)\s*\.\s*(?:getOrDefault|get)\(\s*"(\w+)"/g, /\b[Cc]onfiguration\[\s*"([A-Z][A-Z0-9_]+)"\s*\]/g,
+  /['"]([A-Z_]\w*)['"]\s+(?:not\s+)?in\s+os\.environ\b/g,
+  /\b\w*(?:[a-z]Env|Env[A-Z]|_env|env_|getEnv)\w*\(\s*(?:&?[\w.]+\s*,\s*)?["']([A-Z][A-Z0-9]*_[A-Z0-9_]+)["']/g, // a helper: mustMapEnv(&addr, "CART_ADDR")
 ];
 // ${VAR} placeholders (Spring, shell, compose). Not used for JS/Python/Go where
 // ${...} is string interpolation of a program variable.
@@ -56,6 +59,27 @@ export function envNamesIn(text, placeholders = false) {
   return names;
 }
 
+/** Whether the code stops without a variable (true), has a fallback (false), or neither is visible beside the read. */
+function envNeed(code, i, name) {
+  const l = code[i];
+  const q = `['"]${name}['"]`;
+  if (/\bexcept\b.*\bKeyError\b/.test(code.slice(i, i + 12).join('\n')) && code.slice(Math.max(0, i - 8), i).some((x) => /^\s*try\s*:/.test(x))) return { required: false };
+  // Inside a function that may never run (tracing, a feature that is off), stopping there does not make it required.
+  let at = i;
+  while (at > 0 && !/^(?:\s{0,4}(?:export\s+)?(?:async\s+)?(?:func(?:tion)?|def)\b|\}|\S.*=>\s*\{\s*$)/.test(code[at])) at--;
+  const inside = /^\s/.test(l) ? (code[at].match(/(?:func(?:tion)?|def)\s+(?:\([^)]*\)\s*)?(\w+)/) || [])[1] : null;
+  if (inside && !/^(main|init|__init__|new\w*|load\w*|\w*config\w*|bootstrap|setup|create(app|server))$/i.test(inside)) return {};
+  if (new RegExp(`(\\.${name}|\\[${q}\\]|\\(${q}\\))\\s*(\\|\\||\\?\\?|\\bor\\b|\\?:)|(getenv|get|env|getEnv\\w*|fetch|GetValue\\S*)\\(\\s*${q}\\s*,`).test(l) && !/&\w/.test(l)) return { required: false };
+  if (new RegExp(`\\b\\w*(must|require)\\w*\\([^)]*${q}|getOrThrow\\([^)]*${q}`, 'i').test(l) || new RegExp(`os\\.environ\\[${q}\\](?!\\s*=[^=])`).test(l)) return { required: true };
+  const v = (l.match(/(?:^|[\s({,])([A-Za-z_]\w*)\s*(?::\s*[\w.|\s]+)?(?::=|=)\s*\S/) || [])[1];
+  const names = [name, v].filter(Boolean).join('|');
+  for (let k = i; k < Math.min(code.length, i + 8); k++) {
+    if (!new RegExp(`\\bif\\b.*\\b(${names})\\b`).test(code[k])) continue;
+    if (/\b(throw|raise)\b|panic\(|\bFatal\w*\(|\bexit\(/i.test(code.slice(k, k + 3).join(' '))) return { required: true };
+  }
+  return /\bin\s+os\.environ\b/.test(l) ? { required: false } : {};
+}
+
 export default {
   id: 'clients',
   match: (rel, lang) => CODE_LANGS.has(lang) || lang === 'prisma' || lang === 'props' || /application[^/]*\.ya?ml$/.test(rel),
@@ -69,6 +93,7 @@ export default {
       code.forEach((l, i) => {
         const m = l.match(/provider\s*=\s*"(postgresql|postgres|mysql|sqlite|mongodb|sqlserver|cockroachdb)"/);
         if (m) push(i, { type: 'orm-provider', orm: 'Prisma', tech: { postgresql: 'PostgreSQL', postgres: 'PostgreSQL', cockroachdb: 'CockroachDB', mysql: 'MySQL', sqlite: 'SQLite', mongodb: 'MongoDB', sqlserver: 'SQL Server' }[m[1]] }, 'prisma');
+        for (const n of envNamesIn(l)) push(i, { type: 'env-read', name: n, required: true }, 'env'); // url = env("DATABASE_URL")
       });
       return out;
     }
@@ -146,9 +171,31 @@ export default {
     code.forEach((l, i) => {
       for (const n of envNamesIn(l, usePlaceholders)) if (!seenEnv.has(n)) {
         seenEnv.add(n);
-        push(i, { type: 'env-read', name: n }, 'env');
+        push(i, { type: 'env-read', name: n, ...envNeed(code, i, n) }, 'env');
       }
     });
+    // The environment read as a whole and checked against a list of names: a schema (`z.object({ API_URL: … })`) or
+    // `const { API_URL } = process.env`. A prefix the file strips (`key.startsWith('VITE_')`) is part of the real name.
+    if (lang === 'js' && /\b(?:process|import\.meta)\.env(?!\s*[.[\w]|\s*\?\.)/.test(code.join('\n'))) {
+      const all = code.join('\n');
+      const prefix = (all.match(/\.startsWith\(\s*['"`]([A-Z][A-Z0-9]*_(?:[A-Z0-9]+_)*)['"`]/) || [])[1] || '';
+      const schema = /\b(?:z|v|t|yup|Joi|joi|s)\.|\b(?:str|num|bool|url|port|email|host|makeValidator)\(/;
+      let destructured = false;
+      code.forEach((l, i) => {
+        if (/^\s*(?:const|let|var)\s*\{/.test(l)) destructured = /\}\s*=\s*(?:process|import\.meta)\.env\b(?!\s*\.)/.test(code.slice(i, i + 40).join('\n').split(';')[0]);
+        const names = destructured ? [...l.matchAll(/(?<![\w.$'"])([A-Z][A-Z0-9_]*)(?=\s*[,:=}]|\s*$)/g)].map((m) => m[1]) : [];
+        const key = l.match(/^\s*['"]?([A-Z][A-Z0-9_]*)['"]?\s*:/);
+        if (key && schema.test(l.trimEnd() + (code[i + 1] || '').trim())) names.push(prefix && !key[1].startsWith(prefix) ? prefix + key[1] : key[1]);
+        if (/\}\s*=/.test(l)) destructured = false;
+        for (const n of names) if (!seenEnv.has(n)) {
+          seenEnv.add(n);
+          let end = i;
+          while (key && end < i + 8 && end < code.length - 1 && !/,\s*$/.test(code[end])) end++;
+          const text = code.slice(i, end + 1).join(' ');
+          push(i, { type: 'env-read', name: n, ...(key && schema.test(text) ? { required: !/optional\(|nullish\(|default\w*\(|\bdefault\s*:/.test(text) } : {}) }, 'env');
+        }
+      });
+    }
 
     // ---- endpoint literals (non-HTTP schemes) ----------------------------
     code.forEach((l, i) => {
@@ -234,7 +281,7 @@ export default {
           if (s) {
             const ep = parseEndpoint(s.replace(/\$\{[^}]*\}|\{[^}]*\}/g, (x) => (/^\$?\{\s*[A-Z_]+\s*\}$/.test(x) ? x : 'x')));
             if (ep && !ep.host.includes('${') && !ep.host.startsWith('{')) url = ep;
-            else if (s.startsWith('/')) rpath = s.replace(/\$\{[^}]*\}/g, ':param').replace(/\$\{[^}]*$/, '');
+            else if (s.startsWith('/')) rpath = (/\/$/.test(s) && /^f?(['"`])[^'"`]*\1\s*\+/.test(arg) ? `${s}:param` : s).replace(/\$\{[^}]*\}/g, ':param').replace(/\$\{[^}]*$/, '');
           }
           const env = envNamesIn(arg);
           for (const id of arg.match(/[A-Za-z_][\w]*/g) || []) {
@@ -256,7 +303,8 @@ export default {
           }
           if (!url && !rpath && !env.length) continue;
           if (url && url.scheme !== 'http' && url.scheme !== 'https' && url.scheme !== 'ws' && url.scheme !== 'wss') continue;
-          push(i, { type: 'http-call', client: re.source.slice(0, 30), url, path: rpath || url?.path || null, envVars: [...new Set(env)] }, 'http');
+          const verb = (l.match(/\.(get|post|put|patch|delete|head)(?:\(|<)/i) || code.slice(i, i + 6).join(' ').match(/\bmethod\s*:\s*['"](\w+)['"]/) || [])[1];
+          push(i, { type: 'http-call', ...(/new\s+URL\(/.test(l) && !/\bfetch\(|\baxios\b/.test(l) ? { builds: true } : {}), method: verb ? verb.toUpperCase() : /\bfetch\(/.test(l) ? 'GET' : 'ANY', client: re.source.slice(0, 30), url, path: rpath || url?.path || null, envVars: [...new Set(env)] }, 'http');
           break;
         }
       });

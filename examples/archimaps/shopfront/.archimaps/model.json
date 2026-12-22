@@ -58,6 +58,22 @@
     },
     {
       "annotatedBy": "analyst",
+      "calls": [
+        {
+          "confidence": "confirmed",
+          "evidence": [
+            {
+              "extractor": "scanner:clients:http",
+              "file": "services/notifications/main.go",
+              "line": 24,
+              "root": "microservices",
+              "snippet": "resp, err := http.Get(os.Getenv(\"ORDERS_API\") + \"/api/orders/\" + string(msg.Key))"
+            }
+          ],
+          "method": "GET",
+          "path": "/api/orders/:param"
+        }
+      ],
       "confidence": "confirmed",
       "dependencies": [
         {
@@ -265,18 +281,18 @@
         {
           "evidence": [
             {
+              "extractor": "scanner:routes:verb",
+              "file": "services/orders/src/routes/orders.js",
+              "line": 8,
+              "root": "microservices",
+              "snippet": "router.get('/orders', async (req, res) => {"
+            },
+            {
               "extractor": "scanner:routes:mount",
               "file": "services/orders/src/index.js",
               "line": 6,
               "root": "microservices",
               "snippet": "app.use('/api', ordersRouter);"
-            },
-            {
-              "extractor": "scanner:routes:js-router",
-              "file": "services/orders/src/routes/orders.js",
-              "line": 8,
-              "root": "microservices",
-              "snippet": "router.get('/orders', async (req, res) => {"
             }
           ],
           "framework": "js-router",
@@ -311,18 +327,18 @@
         {
           "evidence": [
             {
+              "extractor": "scanner:routes:verb",
+              "file": "services/orders/src/routes/orders.js",
+              "line": 13,
+              "root": "microservices",
+              "snippet": "router.post('/orders', async (req, res) => {"
+            },
+            {
               "extractor": "scanner:routes:mount",
               "file": "services/orders/src/index.js",
               "line": 6,
               "root": "microservices",
               "snippet": "app.use('/api', ordersRouter);"
-            },
-            {
-              "extractor": "scanner:routes:js-router",
-              "file": "services/orders/src/routes/orders.js",
-              "line": 13,
-              "root": "microservices",
-              "snippet": "router.post('/orders', async (req, res) => {"
             }
           ],
           "framework": "js-router",
@@ -374,18 +390,18 @@
         {
           "evidence": [
             {
+              "extractor": "scanner:routes:verb",
+              "file": "services/orders/src/routes/orders.js",
+              "line": 19,
+              "root": "microservices",
+              "snippet": "router.get('/orders/:id', async (req, res) => {"
+            },
+            {
               "extractor": "scanner:routes:mount",
               "file": "services/orders/src/index.js",
               "line": 6,
               "root": "microservices",
               "snippet": "app.use('/api', ordersRouter);"
-            },
-            {
-              "extractor": "scanner:routes:js-router",
-              "file": "services/orders/src/routes/orders.js",
-              "line": 19,
-              "root": "microservices",
-              "snippet": "router.get('/orders/:id', async (req, res) => {"
             }
           ],
           "framework": "js-router",
@@ -553,6 +569,7 @@
               "snippet": "producer = AIOKafkaProducer(bootstrap_servers=os.environ[\"KAFKA_BOOTSTRAP\"])"
             }
           ],
+          "required": true,
           "setIn": [
             "compose service payments"
           ]
@@ -568,6 +585,7 @@
               "snippet": "client = redis.from_url(os.environ[\"REDIS_URL\"])"
             }
           ],
+          "required": true,
           "setIn": [
             "compose service payments"
           ]
@@ -686,6 +704,22 @@
     },
     {
       "annotatedBy": "analyst",
+      "calls": [
+        {
+          "confidence": "confirmed",
+          "evidence": [
+            {
+              "extractor": "scanner:clients:http",
+              "file": "web/src/api.js",
+              "line": 4,
+              "root": "microservices",
+              "snippet": "const res = await fetch(`${API_URL}/api/orders`);"
+            }
+          ],
+          "method": "GET",
+          "path": "/api/orders"
+        }
+      ],
       "confidence": "confirmed",
       "dependencies": [
         {
@@ -855,6 +889,9 @@
         ],
         "jobs": [
           "images"
+        ],
+        "triggers": [
+          "push to main"
         ]
       },
       "root": "microservices",
@@ -1202,18 +1239,18 @@
         {
           "evidence": [
             {
+              "extractor": "scanner:routes:verb",
+              "file": "services/orders/src/routes/orders.js",
+              "line": 8,
+              "root": "microservices",
+              "snippet": "router.get('/orders', async (req, res) => {"
+            },
+            {
               "extractor": "scanner:routes:mount",
               "file": "services/orders/src/index.js",
               "line": 6,
               "root": "microservices",
               "snippet": "app.use('/api', ordersRouter);"
-            },
-            {
-              "extractor": "scanner:routes:js-router",
-              "file": "services/orders/src/routes/orders.js",
-              "line": 8,
-              "root": "microservices",
-              "snippet": "router.get('/orders', async (req, res) => {"
             }
           ],
           "framework": "js-router",
@@ -1224,18 +1261,18 @@
         {
           "evidence": [
             {
+              "extractor": "scanner:routes:verb",
+              "file": "services/orders/src/routes/orders.js",
+              "line": 13,
+              "root": "microservices",
+              "snippet": "router.post('/orders', async (req, res) => {"
+            },
+            {
               "extractor": "scanner:routes:mount",
               "file": "services/orders/src/index.js",
               "line": 6,
               "root": "microservices",
               "snippet": "app.use('/api', ordersRouter);"
-            },
-            {
-              "extractor": "scanner:routes:js-router",
-              "file": "services/orders/src/routes/orders.js",
-              "line": 13,
-              "root": "microservices",
-              "snippet": "router.post('/orders', async (req, res) => {"
             }
           ],
           "framework": "js-router",
@@ -1246,18 +1283,18 @@
         {
           "evidence": [
             {
+              "extractor": "scanner:routes:verb",
+              "file": "services/orders/src/routes/orders.js",
+              "line": 19,
+              "root": "microservices",
+              "snippet": "router.get('/orders/:id', async (req, res) => {"
+            },
+            {
               "extractor": "scanner:routes:mount",
               "file": "services/orders/src/index.js",
               "line": 6,
               "root": "microservices",
               "snippet": "app.use('/api', ordersRouter);"
-            },
-            {
-              "extractor": "scanner:routes:js-router",
-              "file": "services/orders/src/routes/orders.js",
-              "line": 19,
-              "root": "microservices",
-              "snippet": "router.get('/orders/:id', async (req, res) => {"
             }
           ],
           "framework": "js-router",
@@ -1455,7 +1492,7 @@
     "analyst": true,
     "declared": false,
     "name": "archimaps",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "limitations": [
     "Dynamic behaviour (reflection, service discovery, runtime-computed URLs/topics) cannot be resolved statically; such items are marked unverified.",
@@ -2461,7 +2498,7 @@
           "snippet": "FROM gcr.io/distroless/base"
         }
       ],
-      "fix": "Create an unprivileged user and add `USER <name>` to the final stage (or use a `:nonroot` base image).",
+      "fix": "Add `USER <name>` to the final stage, with an unprivileged user (create one if the image has none) (or use a `:nonroot` base image).",
       "id": "SEC-CONTAINER-ROOT:microservices/services/notifications/Dockerfile:6",
       "origin": "scanner",
       "rule": "SEC-CONTAINER-ROOT",
@@ -2485,7 +2522,7 @@
           "snippet": "FROM node:20-alpine"
         }
       ],
-      "fix": "Create an unprivileged user and add `USER <name>` to the final stage (or use a `:nonroot` base image).",
+      "fix": "Add `USER <name>` to the final stage, with an unprivileged user (create one if the image has none) (or use a `:nonroot` base image).",
       "id": "SEC-CONTAINER-ROOT:microservices/services/orders/Dockerfile:1",
       "origin": "scanner",
       "rule": "SEC-CONTAINER-ROOT",
@@ -2509,7 +2546,7 @@
           "snippet": "FROM python:3.12-slim"
         }
       ],
-      "fix": "Create an unprivileged user and add `USER <name>` to the final stage (or use a `:nonroot` base image).",
+      "fix": "Add `USER <name>` to the final stage, with an unprivileged user (create one if the image has none) (or use a `:nonroot` base image).",
       "id": "SEC-CONTAINER-ROOT:microservices/services/payments/Dockerfile:1",
       "origin": "scanner",
       "rule": "SEC-CONTAINER-ROOT",
@@ -2533,7 +2570,7 @@
           "snippet": "FROM node:20-alpine"
         }
       ],
-      "fix": "Create an unprivileged user and add `USER <name>` to the final stage (or use a `:nonroot` base image).",
+      "fix": "Add `USER <name>` to the final stage, with an unprivileged user (create one if the image has none) (or use a `:nonroot` base image).",
       "id": "SEC-CONTAINER-ROOT:microservices/web/Dockerfile:1",
       "origin": "scanner",
       "rule": "SEC-CONTAINER-ROOT",
@@ -2569,8 +2606,8 @@
   "schemaVersion": "1.0",
   "source": [
     {
-      "commit": "8e432e5a86224c7a56dc3d75fa1c80ed71bb86b5",
-      "committedAt": "2026-12-22T08:48:57-03:00",
+      "commit": "2e452d131999d9a8fabc4f3a4ccf024d4550f6c3",
+      "committedAt": "2026-12-22T09:05:48-03:00",
       "root": "microservices",
       "uncommitted": 0
     }
@@ -2613,7 +2650,7 @@
       "py": 6,
       "yaml": 2
     },
-    "facts": 90,
+    "facts": 93,
     "files": 27
   },
   "unknowns": [
@@ -2648,6 +2685,13 @@
       "byConfidence": {
         "confirmed": 56
       },
+      "claims": {
+        "cautions": 0,
+        "guide": 0,
+        "rules": 0,
+        "steps": 0,
+        "transitions": 0
+      },
       "components": 21,
       "downgraded": 0,
       "droppedEvidence": 0,
@@ -2659,5 +2703,64 @@
     },
     "suppressed": [],
     "warnings": []
+  },
+  "workflow": {
+    "ci": [],
+    "commands": [
+      {
+        "dir": "web",
+        "does": "vite",
+        "evidence": [
+          {
+            "extractor": "scanner:workflow",
+            "file": "web/package.json",
+            "line": 4,
+            "root": "microservices",
+            "snippet": "\"scripts\": { \"dev\": \"vite\" },"
+          }
+        ],
+        "name": "dev",
+        "purpose": "run",
+        "run": "npm run dev"
+      },
+      {
+        "dir": "services/orders",
+        "does": "node src/index.js",
+        "evidence": [
+          {
+            "extractor": "scanner:workflow",
+            "file": "services/orders/package.json",
+            "line": 5,
+            "root": "microservices",
+            "snippet": "\"scripts\": { \"start\": \"node src/index.js\" },"
+          }
+        ],
+        "name": "start",
+        "purpose": "run",
+        "run": "npm run start"
+      }
+    ],
+    "docs": [],
+    "firstRun": [],
+    "needs": [
+      {
+        "evidence": [
+          {
+            "extractor": "scanner:workflow",
+            "file": "services/notifications/go.mod",
+            "line": 3,
+            "root": "microservices",
+            "snippet": "go 1.22"
+          }
+        ],
+        "kind": "tool",
+        "name": "Go",
+        "version": "1.22"
+      }
+    ],
+    "tests": {
+      "folders": [],
+      "runners": []
+    }
   }
 }

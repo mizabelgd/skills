@@ -9,6 +9,9 @@ import { slug, uniq } from './util.mjs';
 
 const UNIT_KINDS = new Set(['service', 'frontend', 'application', 'library', 'function']);
 export const GUIDE_LISTS = ['concepts', 'decisions', 'changes', 'readFirst'];
+/** Order of rules and cautions wherever they are listed: what hurts most first, the analyst's order within each level. */
+export const byImportance = (a, b) => (IMPORTANCE[a.importance] ?? 1) - (IMPORTANCE[b.importance] ?? 1);
+const IMPORTANCE = { high: 0, normal: 1, low: 2 };
 export const PERSPECTIVES = ['system', 'service', 'dataflow', 'infra'];
 
 const list = (x) => (Array.isArray(x) ? x.filter((i) => i && typeof i === 'object') : []);
@@ -155,6 +158,8 @@ export function validateInsights(model, components, { checkList, report }) {
     for (const k of ['rules', 'cautions'])
       if (c[k]) {
         c[k] = claims(c[k], c.id, k === 'rules' ? 'rule' : 'caution', (x) => x.text);
+        for (const x of c[k]) if (x.importance !== undefined && !Object.hasOwn(IMPORTANCE, x.importance)) (report.warnings.push(`${c.id}: importance "${x.importance}" is not high, normal or low; read as normal (G1)`), delete x.importance);
+        c[k].sort(byImportance);
         if (!c[k].length) delete c[k];
       }
     for (const v of c.env || []) v.reads = checkList(v.reads, `${c.id} env ${v.name}`);
@@ -235,25 +240,119 @@ export function validateInsights(model, components, { checkList, report }) {
   return out;
 }
 
+const GENERATED = /^(.*\/)?(public|static|assets|third_party)\/.*\.js$|(^|\/)(generated|__generated__|gen|genproto|locales?|i18n|migrations?)\/|\.(gen|generated|min|d|pb)\.[a-z]+$|_pb2(_grpc)?\.py$|_grpc_pb\.js$/i;
+const LARGE = 250;
+/** The largest source files that no rule, caution, step, transition or guide entry cites: where the explanation is thinner than the code. */
+export function unexplained(model, codeIndex, max = 8) {
+  const cited = new Set();
+  const first = model.project?.roots?.[0]?.id;
+  const add = (list) => (list || []).forEach((e) => cited.add(`${e.root || first}|${e.file}`));
+  for (const c of model.components) for (const k of [...(c.rules || []), ...(c.cautions || [])]) add(k.evidence);
+  for (const u of model.useCases || []) for (const s of u.steps) add(s.evidence);
+  for (const l of model.lifecycles || []) for (const t of l.transitions) add(t.evidence);
+  for (const k of GUIDE_LISTS) for (const x of model.guide?.[k] || []) add(x.evidence);
+  for (const r of model.risks || []) if (r.origin === 'analyst') add(r.evidence);
+  const uses = new Map();
+  for (const [root, , to] of codeIndex?.imports || []) uses.set(`${root}|${to}`, (uses.get(`${root}|${to}`) || 0) + 1);
+  const out = [];
+  for (const [root, files] of Object.entries(codeIndex?.files || {}))
+    for (const file of files) {
+      const lines = codeIndex.lines?.[root]?.[file] || 0;
+      if (lines >= LARGE && !cited.has(`${root}|${file}`) && !GENERATED.test(file)) out.push({ root, file, lines, importedBy: uses.get(`${root}|${file}`) || 0 });
+    }
+  return out.sort((a, b) => b.lines - a.lines || a.file.localeCompare(b.file)).slice(0, max);
+}
+
+/**
+ * Use-case steps whose file no import path ties to the file of any other step in the same unit, in either direction. In
+ * JavaScript and Python only, where imports resolve to files. A question for the analyst, not an error: events, links
+ * and registries connect files without an import.
+ */
+export function strayedSteps(model, codeIndex) {
+  const first = model.project?.roots?.[0]?.id;
+  const next = new Map();
+  for (const [root, from, to] of codeIndex?.imports || []) (next.get(`${root}|${from}`) || next.set(`${root}|${from}`, []).get(`${root}|${from}`)).push(`${root}|${to}`);
+  const reach = new Map();
+  const from = (k) => {
+    if (!reach.has(k)) {
+      const seen = new Set([k]);
+      for (const x of seen) for (const y of next.get(x) || []) seen.add(y);
+      reach.set(k, seen);
+    }
+    return reach.get(k);
+  };
+  const known = new Set(Object.entries(codeIndex?.files || {}).flatMap(([r, l]) => l.map((f) => `${r}|${f}`)));
+  const unitOf = ownerIndex(model.components.filter((c) => c.kind !== 'module'), first);
+  const out = [];
+  for (const u of model.useCases || []) {
+    const steps = u.steps.map((s, i) => {
+      const keys = s.evidence.map((e) => `${e.root || first}|${e.file}`).filter((k) => known.has(k) && /\.([cm]?[jt]sx?|vue|svelte|py)$/.test(k));
+      return { i, s, keys, unit: keys.length ? unitOf(keys[0].slice(0, keys[0].indexOf('|')), keys[0].slice(keys[0].indexOf('|') + 1))?.id : null };
+    }).filter((x) => x.keys.length);
+    for (const x of steps) {
+      const others = steps.filter((y) => y.unit === x.unit && !y.keys.some((k) => x.keys.includes(k)));
+      const sameFile = steps.some((y) => y !== x && y.keys.some((k) => x.keys.includes(k)));
+      if (!others.length || sameFile || others.some((y) => y.keys.some((b) => x.keys.some((a) => from(a).has(b) || from(b).has(a))))) continue;
+      out.push({ useCase: u.id, step: x.i + 1, title: x.s.title, file: x.keys[0].slice(x.keys[0].indexOf('|') + 1) });
+    }
+  }
+  return out;
+}
+
+const ABSOLUTE = /(?<![\p{L}\p{N}_-])(?<!\b(?:not|não)\s)(all|every|only|never|always|none|no other|nothing|todos?|todas?|só|somente|apenas|nunca|sempre|nenhum|nenhuma|nada)(?![\p{L}\p{N}_-])/iu;
+const NUMBER = /(?<![\p{L}\p{N}_.:/#-])\d+(?:[.,]\d+)?(?![\p{N}_:/-])/gu;
+/** Statements of the overlay that one cited line cannot prove: counts, and words such as "all", "only", "never". A number the cited lines contain is left out. */
+export function claimsToCheck(overlay, textAt) {
+  const out = [];
+  const look = (id, text, evidence) => {
+    let step = 0; // "1. Do this. 2. Do that.": the numbers of a list are not counts
+    const bare = String(text || '').replace(/(^|\s)(\d{1,2})[.)]\s+(?=\S)/g, (m, before, n) => (Number(n) === step + 1 || n === '1' ? ((step = Number(n)), before) : m));
+    for (const sentence of bare.split(/(?<=[.!?])\s+/)) {
+      const s = sentence.replace(/`[^`]*`/g, '`…`');
+      const word = s.match(ABSOLUTE)?.[0];
+      const cited = (evidence || []).map((e) => textAt(e)).join('\n');
+      const number = (s.match(NUMBER) || []).find((n) => !cited.includes(n));
+      if (word || number) out.push({ id, why: [word && `"${word}"`, number && `the number ${number}`].filter(Boolean).join(' and '), text: sentence.trim().slice(0, 220), counts: Boolean(number) });
+    }
+  };
+  look('guide:overview', overlay?.guide?.overview, []);
+  for (const [k, v] of Object.entries(overlay?.guide?.perspectives || {})) look(`guide:perspectives/${k}`, v, []);
+  for (const [id, a] of Object.entries(overlay?.annotations || {})) look(id, a?.responsibilities, a?.evidence);
+  for (const a of list(overlay?.areas)) look(areaId(a), a.responsibilities, a.evidence);
+  for (const { id, claim } of insightClaims(overlay)) look(id, [claim.text, claim.definition, claim.detail, claim.where, claim.why].filter(Boolean).join(' '), claim.evidence);
+  for (const k of list(overlay?.risks)) look(`risk: ${k.title}`, k.detail, k.evidence);
+  return out.sort((a, b) => Number(b.counts) - Number(a.counts));
+}
+
 /** How much of the implementation is explained: what a reader still has to find out alone. */
 export function coverage(model) {
   const units = model.components.filter((c) => UNIT_KINDS.has(c.kind));
   const unitIds = new Set(units.map((c) => c.id));
   const modules = model.components.filter((c) => c.kind === 'module' && unitIds.has(c.parent));
+  const nested = model.components.filter((c) => c.kind === 'module' && !unitIds.has(c.parent));
   const done = (l) => l.filter((c) => c.responsibilities).length;
   const missing = [];
   if (!model.guide?.overview) missing.push('guide.overview');
   for (const k of GUIDE_LISTS) if (!model.guide?.[k]?.length) missing.push(`guide.${k}`);
   if (!model.useCases?.length) missing.push('useCases');
-  if (modules.length >= 4 && !model.components.some((c) => c.kind === 'area')) missing.push('areas');
+  if (units.some((u) => modules.filter((m) => m.parent === u.id).length >= 4) && !model.components.some((c) => c.kind === 'area')) missing.push('areas');
   if (units.length && !model.components.some((c) => c.rules?.length)) missing.push('rules');
+  const cautions = model.components.flatMap((c) => c.cautions || []);
+  if (cautions.length > 12 && !cautions.some((x) => x.importance === 'high')) missing.push('importance of the cautions');
+  // What the overview will shorten, or print as a wall of text.
+  const long = [
+    ...model.components.flatMap((c) => ['rules', 'cautions'].flatMap((k) => (c[k] || []).filter((x) => x.text.length > 240).map((x) => `${c.name}: ${x.text.slice(0, 60)}… (${x.text.length} characters)`))),
+    ...(model.guide?.changes || []).filter((x) => String(x.where || '').length > 240 && !/(^|\s)1[.)]\s/.test(x.where)).map((x) => `changes: ${x.task} (not written as 1. … 2. …)`),
+  ];
   return {
     units: `${done(units)}/${units.length}`,
     modules: `${done(modules)}/${modules.length}`,
+    ...(nested.length ? { nestedModules: `${done(nested)}/${nested.length}` } : {}),
     undocumentedModules: modules.filter((c) => !c.responsibilities).map((c) => c.id),
     areas: model.components.filter((c) => c.kind === 'area').length,
     useCases: model.useCases?.length || 0,
     lifecycles: model.lifecycles?.length || 0,
     missing,
+    ...(long.length ? { longTexts: long.slice(0, 20) } : {}),
   };
 }

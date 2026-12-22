@@ -22,7 +22,7 @@ Scripts alone cannot understand a project's responsibilities or conventions, and
 
 **What discovery finds**, in any language: units and modules, endpoints, data stores, queues and topics, external APIs, data entities, and where things run (Docker/Compose, Kubernetes, Helm, Terraform, serverless, CI/CD).
 
-**What comes out**: `model.json`, with a JSON Schema; `architecture.md`, a ≈ 2–5k-token overview that agents load at the start of a session; and the map. Mermaid and C4 (Structurizr) exports are made from the model.
+**What comes out**: `model.json`, with a JSON Schema; `architecture.md`, a ≈ 5–10k-token overview that agents load at the start of a session; and the map. Mermaid and C4 (Structurizr) exports are made from the model.
 
 ## Confidence
 

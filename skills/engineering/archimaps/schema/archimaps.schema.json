@@ -167,6 +167,168 @@
         "additionalProperties": false
       }
     },
+    "workflow": {
+      "type": "object",
+      "description": "How to run, test and ship the project, as its own files state it. Nothing was executed.",
+      "properties": {
+        "needs": {
+          "type": "array",
+          "description": "What must be there before the first run: tool versions, a sample environment file, variables without a sample.",
+          "items": {
+            "type": "object",
+            "required": ["kind", "name", "evidence"],
+            "properties": {
+              "kind": { "type": "string", "enum": ["tool", "stated", "install", "env-file", "env"] },
+              "name": { "type": "string" },
+              "version": { "type": "string" },
+              "unit": { "type": "string" },
+              "evidence": { "type": "array", "items": { "$ref": "#/definitions/evidence" } }
+            }
+          }
+        },
+        "firstRun": {
+          "type": "array",
+          "description": "Commands of the README (or the first document that has any), in its order. missing: it names a script that no package.json has, or a folder that is not in the repository.",
+          "items": {
+            "type": "object",
+            "required": ["run", "evidence"],
+            "properties": {
+              "run": { "type": "string" },
+              "heading": { "type": "string" },
+              "option": { "type": "string", "description": "The alternative this step belongs to. Steps without one are common to all." },
+              "either": { "type": "string", "description": "One of several ways to do the same step." },
+              "missing": { "type": "boolean" },
+              "removes": { "type": "boolean", "description": "It deletes something." },
+              "evidence": { "type": "array", "items": { "$ref": "#/definitions/evidence" } }
+            }
+          }
+        },
+        "ship": {
+          "type": "array",
+          "description": "Commands the README and the release or deployment document give to ship it, in their order. Same shape as firstRun.",
+          "items": {
+            "type": "object",
+            "required": ["run", "evidence"],
+            "properties": {
+              "run": { "type": "string" },
+              "heading": { "type": "string" },
+              "option": { "type": "string" },
+              "either": { "type": "string" },
+              "missing": { "type": "boolean" },
+              "removes": { "type": "boolean" },
+              "evidence": { "type": "array", "items": { "$ref": "#/definitions/evidence" } }
+            }
+          }
+        },
+        "shipPipelines": {
+          "type": "array",
+          "description": "Pipelines the release document names, as the way to ship or a part of it. evidence: the line of the document, then the pipeline.",
+          "items": {
+            "type": "object",
+            "required": ["name", "evidence"],
+            "properties": { "name": { "type": "string" }, "heading": { "type": "string" }, "evidence": { "type": "array", "items": { "$ref": "#/definitions/evidence" } } }
+          }
+        },
+        "ci": {
+          "type": "array",
+          "description": "Test, check and release commands the pipelines run, with the folders they run in.",
+          "items": {
+            "type": "object",
+            "required": ["run", "purpose", "evidence"],
+            "properties": {
+              "run": { "type": "string" },
+              "purpose": { "type": "string" },
+              "dirs": { "type": "array", "items": { "type": "string" } },
+              "dirUnknown": { "type": "boolean" },
+              "pipeline": { "type": "string" },
+              "evidence": { "type": "array", "items": { "$ref": "#/definitions/evidence" } }
+            }
+          }
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "run", "purpose", "evidence"],
+            "properties": {
+              "name": { "type": "string" },
+              "run": { "type": "string" },
+              "does": { "type": "string" },
+              "purpose": { "type": "string", "enum": ["setup", "run", "test", "check", "build", "data", "ship", "other"] },
+              "dir": { "type": "string" },
+              "evidence": { "type": "array", "items": { "$ref": "#/definitions/evidence" } }
+            }
+          }
+        },
+        "tests": {
+          "type": "object",
+          "properties": {
+            "one": {
+              "type": "array",
+              "description": "How to run one test, in the usual form of the tool. The evidence is the command it comes from.",
+              "items": { "type": "object", "required": ["run", "evidence"], "properties": { "run": { "type": "string" }, "evidence": { "type": "array", "items": { "$ref": "#/definitions/evidence" } } } }
+            },
+            "runners": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["name", "evidence"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "evidence": { "type": "array", "items": { "$ref": "#/definitions/evidence" } }
+                }
+              }
+            },
+            "folders": {
+              "type": "array",
+              "description": "Test files counted by name. Without a path: tests that sit beside the code.",
+              "items": {
+                "type": "object",
+                "required": ["files", "evidence"],
+                "properties": {
+                  "root": { "type": "string" },
+                  "path": { "type": "string" },
+                  "files": { "type": "integer" },
+                  "evidence": { "type": "array", "items": { "$ref": "#/definitions/evidence" } }
+                }
+              }
+            }
+          }
+        },
+        "docs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["title", "purpose", "evidence"],
+            "properties": {
+              "title": { "type": "string" },
+              "purpose": { "type": "string" },
+              "evidence": { "type": "array", "items": { "$ref": "#/definitions/evidence" } }
+            }
+          }
+        }
+      }
+    },
+    "contracts": {
+      "type": "array",
+      "description": "gRPC services declared in .proto files, the units that register an implementation and the units that create a client.",
+      "items": {
+        "type": "object",
+        "required": ["service", "protos", "servers", "clients"],
+        "properties": {
+          "service": { "type": "string" },
+          "rpcs": { "type": "array", "items": { "type": "string" } },
+          "protos": { "type": "array", "items": { "$ref": "#/definitions/evidence" } },
+          "servers": { "type": "array", "items": { "type": "object", "required": ["unit", "evidence"], "properties": { "unit": { "type": "string" }, "evidence": { "type": "array", "items": { "$ref": "#/definitions/evidence" } } } } },
+          "clients": { "type": "array", "items": { "type": "object", "required": ["unit", "evidence"], "properties": { "unit": { "type": "string" }, "rpcs": { "type": "array", "items": { "type": "string" } }, "evidence": { "type": "array", "items": { "$ref": "#/definitions/evidence" } } } } }
+        }
+      }
+    },
+    "unexplained": {
+      "type": "array",
+      "description": "The largest source files that no rule, caution, use case step or guide entry cites.",
+      "items": { "type": "object", "required": ["file", "lines"], "properties": { "root": { "type": "string" }, "file": { "type": "string" }, "lines": { "type": "integer" }, "importedBy": { "type": "integer" } } }
+    },
     "guide": {
       "type": "object",
       "description": "How to read this repository, written by the analyst.",
@@ -434,6 +596,20 @@
             "$ref": "#/definitions/interface"
           }
         },
+        "calls": {
+          "type": "array",
+          "description": "Requests this unit sends to an API that the line does not name (through a wrapper, a relative URL or a base URL from the environment), one per file, method and path.",
+          "items": {
+            "type": "object",
+            "required": ["method", "path", "confidence", "evidence"],
+            "properties": {
+              "method": { "type": "string" },
+              "path": { "type": "string" },
+              "confidence": { "$ref": "#/definitions/confidence" },
+              "evidence": { "type": "array", "items": { "$ref": "#/definitions/evidence" } }
+            }
+          }
+        },
         "dependencies": {
           "type": "array"
         },
@@ -533,6 +709,10 @@
               "ifMissing": {
                 "type": "string"
               },
+              "required": {
+                "type": "boolean",
+                "description": "true: the code stops without it. false: it has a fallback beside every read. Absent: not visible beside the read."
+              },
               "setIn": {
                 "type": "array",
                 "items": {
@@ -623,6 +803,10 @@
         "count": {
           "type": "integer",
           "description": "Import statements behind a code dependency."
+        },
+        "typeOnly": {
+          "type": "boolean",
+          "description": "Every import behind this code dependency brings in types only, so nothing is left of it at run time."
         }
       }
     },
@@ -769,6 +953,11 @@
           "type": "string",
           "minLength": 1
         },
+        "importance": {
+          "type": "string",
+          "enum": ["high", "normal", "low"],
+          "description": "high: getting it wrong loses data or money, opens a hole, stops the system or shows users something wrong. low: worth knowing only when editing that file. Absent: normal."
+        },
         "evidence": {
           "type": "array",
           "items": {
@@ -800,6 +989,10 @@
         },
         "where": {
           "type": "string"
+        },
+        "about": {
+          "enum": ["run", "test", "ship"],
+          "description": "For an entry of changes: this recipe is how to run, test or ship the project. The overview opens with it."
         },
         "why": {
           "type": "string"

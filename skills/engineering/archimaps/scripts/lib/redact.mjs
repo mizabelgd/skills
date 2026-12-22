@@ -31,19 +31,23 @@ export function redact(text) {
     /(["']?[A-Za-z0-9_.-]*?)(pass(?:word|wd)?|secret|token|api[_-]?key|apikey|private[_-]?key|access[_-]?key|credential|client[_-]?secret|signing[_-]?key|salt)([A-Za-z0-9_.-]*["']?\s*(?:=|:|=>)\s*)(["'`]?)([^"'`\s,;}{)]+)(["'`]?)/gi,
     (m, pre, key, post, q1, val, q2) => {
       if (/^(process\.env|os\.environ|os\.getenv|env\(|\$\{|\$\(|System\.getenv|Environment\.|config\.|settings\.|import\.meta|true|false|null|none|undefined|\*\*\*)/i.test(val)) return m;
-      if (/^[A-Za-z_][A-Za-z0-9_]*\(/.test(val)) return m; // function call
+      if ((!q1 && /^[(<[]/.test(val)) || /^[A-Za-z_][A-Za-z0-9_.]*\(/.test(val) || (!q1 && /^[A-Za-z_]\w*(\??\.[A-Za-z_]\w*)+\(/.test(val)) || (!q1 && /^(await|new|async|function|typeof|string|number|boolean|unknown|any|\()$/.test(val))) return m; // code, not a value
       return `${pre}${key}${post}${q1}${MASK}${q2}`;
     },
   );
+  // process.env.JWT_SECRET || 'literal', os.getenv("API_KEY", "literal"): the fallback is as secret as the variable.
+  out = out.replace(SECRET_FALLBACK, (m, before, quote) => `${before}${quote}${MASK}${quote}`);
   return out;
 }
+
+export const SECRET_FALLBACK = /((?:\benv\b|environ|getenv)[\w.[("'?]*?(?:pass(?:word|wd)?|secret|token|api_?key|private_?key|access_?key|credential|salt)\w*["'\])]*\s*(?:\|\||\?\?|\bor\b|,)\s*)(["'`])((?!\*\*\*)[^"'`\n]+)\2/gi;
 
 export function isSecretKey(name) {
   return SECRET_KEY.test(name || '');
 }
 
 const DOTENV = /(^|\/)\.env(\.[\w.-]+)?$/;
-const DOTENV_SAMPLE = /\.(example|sample|template|dist|defaults?)$/;
+const DOTENV_SAMPLE = /\.(example|sample|template|dist|defaults?)([-_.]\w+)?$/;
 /** One line of a file, safe to store. In a real .env file only the name is evidence: the value may be private even when it is not a secret. */
 export function redactLine(file, line) {
   const text = String(line || '').trim();

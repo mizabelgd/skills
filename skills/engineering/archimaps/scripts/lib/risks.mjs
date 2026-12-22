@@ -9,6 +9,7 @@ const CALLER_KINDS = new Set(['service', 'frontend', 'application', 'function', 
 const OWNER_KINDS = new Set(['service', 'application', 'function', 'job', 'container']);
 const RUNTIME = new Set(['runtime-call', 'async-message']);
 const RANK = { confirmed: 3, declared: 3, inferred: 2, unverified: 1 };
+const TELEMETRY = /open-?telemetry|\botel|\botlp\b|jaeger|zipkin|prometheus|datadog|new ?relic|sentry|statsd|cloud (trace|monitoring|profiler)|stackdriver|honeycomb|x-?ray/i;
 const FANOUT = 8;
 const CHAIN = 4; // components doing work (gateways not counted) in one synchronous chain
 const SEARCH_BUDGET = 20000;
@@ -64,13 +65,21 @@ export function deriveRisks(model) {
 
   // ARCH-SHARED-DATASTORE
   group(edges.filter((e) => e.r.kind === 'runtime-call' && solid(e.r) && kindOf(e.to) === 'database' && OWNER_KINDS.has(kindOf(e.from))), (e) => e.to).forEach((list, store) => {
-    const callers = [...new Set(list.map((e) => e.from))].sort();
+    // A job or container that belongs to another caller (a seed script of the service) is the same owner.
+    const all = new Set(list.map((e) => e.from));
+    const within = (id) => {
+      for (let c = comps.get(comps.get(id)?.parent); c; c = comps.get(c.parent)) if (all.has(c.id)) return true;
+      return false;
+    };
+    const callers = [...all].filter((id) => !within(id)).sort();
     if (callers.length < 2) return;
     make('ARCH-SHARED-DATASTORE', store, [store, ...callers], list.map((e) => e.r), `${name(store)} is used directly by ${callers.map(name).join(', ')}.`);
   });
 
   // ARCH-SYNC-CYCLE and ARCH-LONG-SYNC-CHAIN, over synchronous calls between callers
-  const sync = edges.filter((e) => e.r.kind === 'runtime-call' && e.r.mode !== 'async' && solid(e.r) && CALLER_KINDS.has(kindOf(e.from)) && CALLER_KINDS.has(kindOf(e.to)));
+  // Traces and metrics leave in the background: a collector is not a link the request waits for.
+  const telemetry = (id) => TELEMETRY.test(`${name(id)} ${(comps.get(id)?.tech || []).join(' ')}`);
+  const sync = edges.filter((e) => !telemetry(e.to) && e.r.kind === 'runtime-call' && e.r.mode !== 'async' && solid(e.r) && CALLER_KINDS.has(kindOf(e.from)) && CALLER_KINDS.has(kindOf(e.to)));
   const syncAdj = adjacency(sync);
   for (const scc of cycles(syncAdj)) {
     const set = new Set(scc);
@@ -83,8 +92,8 @@ export function deriveRisks(model) {
     make('ARCH-LONG-SYNC-CHAIN', path.join('>'), path, rels, `${path.map(name).join(' → ')}: ${path.filter((id) => kindOf(id) !== 'gateway').length} components in one synchronous chain.`, { path });
   }
 
-  // ARCH-CODE-CYCLE: modules inside one unit, and units among themselves
-  const code = model.relations.filter((r) => r.kind === 'code-dependency');
+  // ARCH-CODE-CYCLE: modules inside one unit, and units among themselves. Imports of types alone vanish when compiled.
+  const code = model.relations.filter((r) => r.kind === 'code-dependency' && !r.typeOnly);
   const unitOf = lift;
   const modEdges = code.filter((r) => kindOf(r.from) === 'module' && kindOf(r.to) === 'module' && unitOf(r.from) === unitOf(r.to)).map((r) => ({ r, from: r.from, to: r.to }));
   const unitEdges = code.map((r) => ({ r, from: unitOf(r.from), to: unitOf(r.to) })).filter((e) => e.from !== e.to && UNIT_KINDS.has(kindOf(e.from)) && UNIT_KINDS.has(kindOf(e.to)));
@@ -111,9 +120,10 @@ export function deriveRisks(model) {
   });
 
   // OPS-UNRESOLVED-TARGET
-  for (const e of edges.filter((x) => x.to.startsWith('unresolved:'))) {
-    make('OPS-UNRESOLVED-TARGET', e.r.id, [e.from, e.to], [e.r], `${name(e.from)} → ${name(e.to)}: ${e.r.rationale || 'the target is not in the repository.'}`, { confidence: 'confirmed' });
-  }
+  group(edges.filter((x) => x.to.startsWith('unresolved:')), (e) => e.to).forEach((list, to) => {
+    const callers = [...new Set(list.map((e) => e.from))];
+    make('OPS-UNRESOLVED-TARGET', list[0].r.id, [...callers, to], list.map((e) => e.r), `${callers.map(name).join(', ')} → ${name(to)}: ${list[0].r.rationale || 'the target is not in the repository.'}`, { confidence: 'confirmed' });
+  });
   return out;
 }
 
@@ -121,9 +131,16 @@ export function deriveRisks(model) {
  * Add derived risks to a validated model, mark the ones a human accepted in config.json → accept,
  * and sort. Returns warnings about accept entries that are malformed or match nothing.
  */
-export function finishRisks(model, config) {
+export function finishRisks(model, config, pending = []) {
   const warnings = [];
-  const risks = [...(model.risks || []), ...deriveRisks(model)];
+  let risks = [...(model.risks || []), ...deriveRisks(model)];
+  // Suppressions that matched nothing when the overlay was merged: they may name a risk derived only now.
+  for (const s of pending) {
+    if (risks.some((r) => r.id === s.id)) {
+      risks = risks.filter((r) => r.id !== s.id);
+      (model.validation.suppressed ||= []).push({ id: s.id, reason: s.reason, by: 'analyst' });
+    } else warnings.push(`analysis.json suppress "${s.id}": matches nothing; correct the id or remove the entry`);
+  }
   const seen = new Set();
   model.risks = risks.filter((r) => !seen.has(r.id) && seen.add(r.id));
   for (const [i, a] of (config?.accept || []).entries()) {

@@ -156,8 +156,20 @@ _Avoid_: stale (reserved for **Overlay** items), current (fine in prose)
 A relation the team forbids, written in `config.json` under `forbid`. `check` fails when one is violated.
 _Avoid_: policy, constraint, lint rule
 
+**API call**:
+A request a **Unit** sends to a server that the line does not name: through a wrapper, a relative URL or a base URL from the environment. Listed by the file that sends it (`query calls`). A call to a named host is a **Relation**.
+_Avoid_: endpoint (an endpoint is what a unit exposes), outbound route
+
+**Workflow**:
+How the repository says it is run, tested and shipped: commands, the first run as the README gives it, test folders and runners, what CI runs, pipelines and the documentation headings about them. Read, never executed.
+_Avoid_: scripts, CI (a pipeline is one part of it)
+
+**Contract**:
+A gRPC service declared in a `.proto` file, with the **Units** that register it and the ones that call it.
+_Avoid_: interface, API definition
+
 **Impact**:
-The result of `query impact`: the changed **Units**, their runtime dependents and the **Flows** they take part in.
+The result of `query impact`: the changed **Units**, their runtime dependents and the **Flows** they take part in, plus the files, tests, screens, requests, **Areas** and **Use cases** that reach the changed files, or the changed functions in them, through imports.
 _Avoid_: blast radius (fine in prose, not as a term), affected list
 
 **Risk**:

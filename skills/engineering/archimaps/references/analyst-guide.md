@@ -24,7 +24,7 @@ You write **one file**: `.archimaps/analysis.json`. You never edit `model.json`,
 1. **Orient** (cheap):
    - `node <cli> brief` shows units, modules, interfaces, infra, non-code relations, unknowns and limitations.
    - `node <cli> query communication` shows the runtime graph as it stands.
-   - Read the README, docs and top-level entry points.
+   - Read the README, docs and top-level entry points. **Do not repeat the README**: the overview already quotes its commands and links its sections. Say what it leaves out, and check what it says against the code. Every divergence (a count that is off, a script or folder that is gone, a step that is missing) becomes a caution that cites the README line.
 2. **Per unit** (service, frontend, application, function, library), read its entry point and the main modules:
    - Write `responsibilities`: 1–3 sentences on what it does for the system, in domain terms ("Accepts orders, persists them and announces `order.created`"), not a list of files.
    - Give every `responsibilities` annotation 1–2 `evidence` entries (the entry point, the main route or handler). Without evidence, `stale` cannot tell when the description goes out of date, and `build` warns about it.
@@ -33,7 +33,7 @@ You write **one file**: `.archimaps/analysis.json`. You never edit `model.json`,
    - Collect `rules`, `cautions` and the purpose of environment variables as you read (see [Implementation level](#implementation-level)).
 3. **Write the implementation level**: use cases first, because following them teaches you the code; then areas, lifecycles and, last, the guide.
 4. **Hunt for what the scanner cannot see.** Typical misses:
-   - HTTP clients wrapped in a helper (`apiClient.get(...)`), generated SDKs (OpenAPI/gRPC stubs), GraphQL clients;
+   - generated SDKs (OpenAPI), GraphQL clients, gRPC clients created by dependency injection (stubs created in code are found; see `contracts` in `brief`);
    - message destinations defined in constants or config classes;
    - ORMs whose engine is chosen in config;
    - service discovery (Consul, Eureka, k8s DNS names assembled in code);
@@ -42,13 +42,15 @@ You write **one file**: `.archimaps/analysis.json`. You never edit `model.json`,
    - cloud resources used via SDK but defined outside the repo.
 5. **Check suspicious base items.** Suppress a scanner item only when you have read code proving it is wrong: a dead file, a test helper, a commented-out integration. Give the reason.
 6. **Name the important flows** between components, when the system has more than one unit (2–6 usually suffice), e.g. "Checkout", "User sign-up", "Nightly report". A flow is an ordered list of **relation ids** that exist in the model (base or your overlay).
-7. **Record risks** you can prove from the code (see [Risks](#risks)). `node <cli> query risks` lists what the scanner already found; do not repeat those.
-8. **Record unknowns** you could not resolve, with the file that raised the question.
+7. **Record risks** you can prove from the code (see [Risks](#risks)). `node <cli> query risks` lists what the scanner already found; do not repeat those. To explain one better than the catalog does, cite its line: `build` joins the two and keeps the higher severity.
+8. **Close the scanner's unknowns** you resolved. A `confirmed` relation from the unit to the API or store closes the question by itself; for the others, `suppress` them with the id `unknown: <subject>`, copied from `query unknowns`, and the reason. **Record unknowns** you could not resolve, with the file that raised the question.
 9. Run `node <cli> seal`. It rewrites your evidence in canonical form and prints:
    - **filled**: the text of each line you cited without a snippet. Check that each one really proves its claim; a wrong line number shows up here.
    - **relocated**: snippets found up to 3 lines away from the cited line (the line was corrected).
    - **unmatched**: evidence that matches nothing; `build` will drop it. Fix the line or the snippet.
-10. Run `node <cli> build`. Its summary has `explained`: work through `missing` and `undocumentedModules`, leaving out only what this repository really does not have. Then run `node <cli> query validation`. If an item you added was downgraded or rejected, your evidence was wrong. Fix it or accept the downgrade. Never "fix" a downgrade by removing the rationale or inventing a line.
+   - **lines that prove nothing**: a brace or a blank line. Cite the line that carries the claim.
+   - **counts and absolutes**: sentences with a number the cited line does not contain, or with "all", "every", "only", "never"… Run a command for each (`grep -rL "use client" src/app`, `ls src/pages | wc -l`, `query dependents <file>`), then fix the text or keep it. These are the statements readers catch you on: one exception makes them distrust the rest. Prefer naming the exception to dropping the statement.
+10. Run `node <cli> build`. Its summary has `explained`: work through `missing` and `undocumentedModules`, leaving out only what this repository really does not have. `largestUnexplainedFiles` lists the big files that no rule, caution, step or guide entry cites: read each one and record what a developer must know before changing it, unless there is truly nothing (say so in your report). `orphanAnnotations` were not applied: the id or the variable name is wrong. A `U2` warning means a step cites a file that nothing in the flow imports: check that it is not from a neighbouring feature. Then run `node <cli> query validation`. If an item you added was downgraded or rejected, your evidence was wrong. Fix it or accept the downgrade. Never "fix" a downgrade by removing the rationale or inventing a line.
 11. Return a short report:
    - what you added, changed and suppressed;
    - the use cases, areas and flows, and which use case to open first;
@@ -56,6 +58,8 @@ You write **one file**: `.archimaps/analysis.json`. You never edit `model.json`,
    - the risks you added, with their severity;
    - the remaining unknowns;
    - the validation result.
+
+Depth follows the code: the biggest and most imported files deserve the most rules and cautions, not the easiest ones to describe.
 
 Budget: every unit and top-level module annotated, and 3–6 use cases read end to end. Depth goes where the business logic is, not into every function. Use Grep and Glob to find call sites, and Read with offsets for large files. Never Read `.archimaps/model.json` or `index.html`; use `brief` and `query` (`show`, `where <file>`, `dependents`, `validation`).
 
@@ -81,7 +85,7 @@ All of these are top-level keys of `analysis.json`, except `rules`, `cautions` a
     "files": ["src/app/(shed)/tools", "src/server/borrowing.ts", "src/domain/loan.ts"],
     "responsibilities": "Decides whether a member may take a tool and opens the loan.",
     "rules": [{ "text": "Two people borrowing the same tool are answered one after the other: the tool row is locked first.", "evidence": [{ "file": "src/server/borrowing.ts", "line": 11 }] }],
-    "cautions": [{ "text": "The lock covers the tool, not the member: two simultaneous loans of different tools can both pass the limit of 3.", "evidence": [{ "file": "src/server/borrowing.ts", "line": 12 }] }]
+    "cautions": [{ "importance": "high", "text": "The lock covers the tool, not the member: two simultaneous loans of different tools can both pass the limit of 3.", "evidence": [{ "file": "src/server/borrowing.ts", "line": 12 }] }]
   }],
   "useCases": [{
     "name": "Borrow a tool",
@@ -122,16 +126,20 @@ All of these are top-level keys of `analysis.json`, except `rules`, `cautions` a
 - A rule is something the code enforces and a developer could break: limits, order of checks, what is atomic, who may do what. Give the numbers.
 - A caution is what bites someone who changes this code: a hidden coupling, a race the lock does not cover, a value repeated elsewhere. If it is a real problem, record a [risk](#risks) as well.
 - Generic advice ("keep functions small") is neither.
+- One fact each, in at most two short sentences and about 200 characters. The first sentence must stand alone: the overview may print only that one. The reasoning goes in a use case step or a risk; do not say the same thing in a rule, a caution and a risk. `build` lists the ones that are too long (`explained.longTexts`).
+- `importance` orders them for a reader who has two minutes. `high`: getting it wrong loses data or money, opens a hole, stops the system, or shows users something wrong. Expect 3 to 10 in a repository, and compare them with each other before you decide. `low`: matters only while editing that one file (a UI detail, a test quirk). Leave the rest without it. `architecture.md` lists every `high` one and only some of the others.
 
 **Guide**
 - `overview`: what the system does and for whom, its shape in one sentence, its borders. 2–4 sentences.
 - `perspectives`: how to read each diagram in *this* repository, in 1–3 sentences. What to notice, not what the shapes mean.
-- `concepts`: the words of the business a developer must know before reading the code, each at the code that defines it.
+- `concepts`, up to 8, in one or two sentences each: the words of the business a developer must know before reading the code, each at the code that defines it.
 - `decisions`: only those the repository documents (ADRs, docs, comments) or shows beyond doubt. When the reason is not written anywhere, do not guess it: say what was decided, and add an `unknowns` entry if the reason matters.
-- `changes`: the 4–8 most likely changes and where to make them, including what must change with it.
+- `changes`: the 4–8 most likely changes and where to make them. Name every file to touch, in order, down to types, mocks, seeds and copies of the same code: a recipe that leaves one out is worse than none. End with the test to run or extend. `query impact "<file>#<name>"` lists what uses a function and the tests that reach it, and any copy of the file.
+- Running and shipping: `build` already quotes the commands of the docs, their alternatives, the pipelines and what starts them. Read that section of `architecture.md` as someone on their first day. What it lacks or gets wrong (a step the README forgets, how to add a migration, which of two release paths the team uses, an e2e run that needs another `.env`) goes in `changes` ("Run the e2e tests", "Release a version") with `"about": "run"`, `"test"` or `"ship"`, or in a caution. `architecture.md` opens with the recipes that have `about`, and one about `run` or `ship` **replaces** the quoted commands: write it complete, for someone who has only a clone, starting with the simplest way that works on one machine. Read the scripts and pipelines behind each document you rely on: where two of them give different steps or a different order, say so.
+- Write the steps of a recipe as `1. … 2. …` in `where`: the overview prints one per line. One action per step, in one or two short sentences, commands in backticks. Cite every file it sends the reader to, not only the first.
 - `readFirst`: 3–6 files in reading order, and what each teaches.
 
-**Environment variables**: `purpose` and `ifMissing` for the ones the unit reads (`node <cli> query env`). Read the code to learn what happens without them; never open or quote real `.env` values.
+**Environment variables**: `purpose` and `ifMissing` for the ones the unit reads (`node <cli> query env`). The ones without either are listed as "nothing recorded". Read the code to learn what happens without them; never open or quote real `.env` values.
 
 **Style.** Plain, technical, specific. Short sentences in the present tense. Name the function, table or constant (`code` in backticks). Write in English unless the user asked for another language. If docs and code disagree, the code wins: say so in a caution.
 
@@ -177,7 +185,7 @@ The direction of `async-message` is producer → topic → consumer.
 Reuse ids from `brief` / `model.json` whenever the thing already exists. For new components, use a `kind-prefix:root/path-or-name` shape:
 
 - `app:<root>/<dir>` for units;
-- `mod:<root>/<dir>` for modules;
+- `mod:<root>/<dir>` for modules, with `properties.path` set to the folder: without it, `query where` cannot tell that a file belongs to the module;
 - `ext:<vendor-or-host>` for external APIs;
 - `topic:<root>/<tech>/<name>` and `queue:<root>/<tech>/<name>` for destinations;
 - `database:<root>/<name>`, `job:<root>/<name>`, and so on.

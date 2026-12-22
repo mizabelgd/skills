@@ -19,10 +19,31 @@ export default {
     if (base === 'Chart.yaml') return helmChart(ctx);
     if (/^values[^/]*\.ya?ml$/.test(base) && /(^|\/)(charts?|helm|deploy)/i.test(ctx.rel + '/') ) return helmValues(ctx);
     if (!/^\s*apiVersion\s*:/m.test(ctx.text) || !/^\s*kind\s*:/m.test(ctx.text)) return [];
-    if (ctx.text.includes('{{')) return [{ type: 'helm-template', file: ctx.rel, dir: ctx.dir, kinds: [...ctx.text.matchAll(/^\s*kind\s*:\s*(\w+)/gm)].map((m) => m[1]), evidence: [ctx.ev(0, 'orchestration:helm')] }];
+    if (ctx.text.includes('{{') && !readable(ctx.text)) return [{ type: 'helm-template', file: ctx.rel, dir: ctx.dir, kinds: [...ctx.text.matchAll(/^\s*kind\s*:\s*(\w+)/gm)].map((m) => m[1]), evidence: [ctx.ev(0, 'orchestration:helm')] }];
     return manifests(ctx);
   },
 };
+
+/** `{{` inside a string or a script is still YAML; a Helm template puts it where YAML cannot take it, or where a name goes. */
+export function readable(text) {
+  try {
+    return text.split(/^---\s*$/m).every((d) => {
+      const doc = load(d);
+      return !doc || (typeof doc === 'object' && !/\{\{/.test(`${doc.kind} ${JSON.stringify(doc.metadata)} ${JSON.stringify(doc.spec?.template?.spec?.containers?.map?.((c) => [c.name, c.image]))}`) && !JSON.stringify(doc.metadata || {}).includes('[object'));
+    });
+  } catch {
+    return false;
+  }
+}
+
+/** Every container of the pod runs as another user than root, by its own securityContext or the pod's. */
+function nonRoot(spec) {
+  const pod = spec?.securityContext || {};
+  return (spec?.containers || []).every((c) => {
+    const s = { ...pod, ...(c.securityContext || {}) };
+    return s.runAsUser !== undefined ? s.runAsUser !== 0 : s.runAsNonRoot === true;
+  });
+}
 
 function manifests(ctx) {
   const out = [];
@@ -43,6 +64,7 @@ function manifests(ctx) {
     } catch {
       continue;
     }
+    if (/^skaffold\//.test(doc?.apiVersion || '')) for (const a of doc.build?.artifacts || []) if (a?.image) out.push({ type: 'built-image', image: String(a.image), file: ctx.rel, dir: ctx.dir, evidence: [ctx.ev(d.start, 'orchestration:skaffold')] });
     if (!doc || typeof doc !== 'object' || !doc.kind || !doc.metadata) continue;
     const items = doc.kind === 'List' ? doc.items || [] : [doc];
     for (const obj of items) {
@@ -74,7 +96,7 @@ function manifests(ctx) {
           })),
           envFrom: (c.envFrom || []).map((e) => e.configMapRef?.name || e.secretRef?.name).filter(Boolean),
         }));
-        out.push({ type: 'k8s-workload', file: ctx.rel, dir: ctx.dir, kind: obj.kind, name, namespace: ns, labels, replicas: obj.spec?.replicas, schedule: obj.spec?.schedule, containers, evidence: [ev] });
+        out.push({ type: 'k8s-workload', file: ctx.rel, dir: ctx.dir, kind: obj.kind, name, namespace: ns, labels, replicas: obj.spec?.replicas, schedule: obj.spec?.schedule, ...(containers.length && nonRoot(spec) ? { nonRoot: true } : {}), containers, evidence: [ev] });
       } else if (obj.kind === 'Service') {
         out.push({ type: 'k8s-service', file: ctx.rel, dir: ctx.dir, name, namespace: ns, serviceType: obj.spec?.type || 'ClusterIP', selector: obj.spec?.selector || {}, ports: (obj.spec?.ports || []).map((p) => ({ port: p.port, targetPort: p.targetPort })), evidence: [ev] });
       } else if (obj.kind === 'Ingress') {

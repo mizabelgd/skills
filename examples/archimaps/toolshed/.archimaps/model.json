@@ -1229,6 +1229,9 @@
         "deploysTo": [],
         "jobs": [
           "test"
+        ],
+        "triggers": [
+          "pull request"
         ]
       },
       "root": "fullstack",
@@ -2055,7 +2058,7 @@
     "analyst": true,
     "declared": false,
     "name": "archimaps",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "guide": {
     "changes": [
@@ -2772,13 +2775,6 @@
         {
           "extractor": "scanner:imports",
           "file": "src/server/audit.ts",
-          "line": 1,
-          "root": "fullstack",
-          "snippet": "import type { Tx } from '@/db/client';"
-        },
-        {
-          "extractor": "scanner:imports",
-          "file": "src/server/audit.ts",
           "line": 2,
           "root": "fullstack",
           "snippet": "import { auditLog } from '@/db/schema';"
@@ -2824,9 +2820,16 @@
           "line": 3,
           "root": "fullstack",
           "snippet": "import { loans } from '@/db/schema';"
+        },
+        {
+          "extractor": "scanner:imports",
+          "file": "src/server/returning.ts",
+          "line": 2,
+          "root": "fullstack",
+          "snippet": "import { getDb } from '@/db/client';"
         }
       ],
-      "evidenceMore": 4,
+      "evidenceMore": 3,
       "from": "mod:fullstack/src/server",
       "id": "code-dependency:mod:fullstack/src/server->mod:fullstack/src/db",
       "kind": "code-dependency",
@@ -3014,13 +3017,14 @@
   "schemaVersion": "1.0",
   "source": [
     {
-      "commit": "8e432e5a86224c7a56dc3d75fa1c80ed71bb86b5",
-      "committedAt": "2026-12-22T08:48:57-03:00",
+      "commit": "2e452d131999d9a8fabc4f3a4ccf024d4550f6c3",
+      "committedAt": "2026-12-22T09:05:48-03:00",
       "root": "fullstack",
       "uncommitted": 0
     }
   ],
   "sourceHashes": {
+    "fullstack/.env.example": "2bf1962882a5",
     "fullstack/.github/workflows/ci.yml": "adeea171f8ed",
     "fullstack/README.md": "65d84305af60",
     "fullstack/docker-compose.yml": "ede2bf57ba20",
@@ -3041,6 +3045,7 @@
     "fullstack/src/app/layout.tsx": "bd94e0d277e6",
     "fullstack/src/db/client.ts": "de86812efb5e",
     "fullstack/src/db/schema.ts": "221f0348cecb",
+    "fullstack/src/domain/late-fee.test.ts": "63a57d890348",
     "fullstack/src/domain/late-fee.ts": "3a15d3e1d7bd",
     "fullstack/src/domain/loan.ts": "7aa5e7679aef",
     "fullstack/src/server/audit.ts": "2ee60904c11e",
@@ -3063,7 +3068,7 @@
       "json": 1,
       "yaml": 2
     },
-    "facts": 117,
+    "facts": 124,
     "files": 36
   },
   "unknowns": [],
@@ -3298,6 +3303,13 @@
         "confirmed": 33,
         "inferred": 5
       },
+      "claims": {
+        "cautions": 3,
+        "guide": 9,
+        "rules": 7,
+        "steps": 14,
+        "transitions": 3
+      },
       "components": 17,
       "downgraded": 0,
       "droppedEvidence": 0,
@@ -3310,5 +3322,148 @@
     },
     "suppressed": [],
     "warnings": []
+  },
+  "workflow": {
+    "ci": [
+      {
+        "evidence": [
+          {
+            "extractor": "scanner:iac:ci",
+            "file": ".github/workflows/ci.yml",
+            "line": 9,
+            "root": "fullstack",
+            "snippet": "- run: npm test"
+          }
+        ],
+        "pipeline": "CI",
+        "purpose": "test",
+        "run": "npm test"
+      }
+    ],
+    "commands": [
+      {
+        "does": "next dev",
+        "evidence": [
+          {
+            "extractor": "scanner:workflow",
+            "file": "package.json",
+            "line": 4,
+            "root": "fullstack",
+            "snippet": "\"scripts\": { \"dev\": \"next dev\", \"build\": \"next build\", \"start\": \"next start\", \"migrate\": \"drizzle-kit migrate\", \"grant-admin\": \"tsx scripts/grant-admin.ts\" },"
+          }
+        ],
+        "name": "dev",
+        "purpose": "run",
+        "run": "npm run dev"
+      },
+      {
+        "does": "next build",
+        "evidence": [
+          {
+            "extractor": "scanner:workflow",
+            "file": "package.json",
+            "line": 4,
+            "root": "fullstack",
+            "snippet": "\"scripts\": { \"dev\": \"next dev\", \"build\": \"next build\", \"start\": \"next start\", \"migrate\": \"drizzle-kit migrate\", \"grant-admin\": \"tsx scripts/grant-admin.ts\" },"
+          }
+        ],
+        "name": "build",
+        "purpose": "build",
+        "run": "npm run build"
+      },
+      {
+        "does": "next start",
+        "evidence": [
+          {
+            "extractor": "scanner:workflow",
+            "file": "package.json",
+            "line": 4,
+            "root": "fullstack",
+            "snippet": "\"scripts\": { \"dev\": \"next dev\", \"build\": \"next build\", \"start\": \"next start\", \"migrate\": \"drizzle-kit migrate\", \"grant-admin\": \"tsx scripts/grant-admin.ts\" },"
+          }
+        ],
+        "name": "start",
+        "purpose": "run",
+        "run": "npm run start"
+      },
+      {
+        "does": "drizzle-kit migrate",
+        "evidence": [
+          {
+            "extractor": "scanner:workflow",
+            "file": "package.json",
+            "line": 4,
+            "root": "fullstack",
+            "snippet": "\"scripts\": { \"dev\": \"next dev\", \"build\": \"next build\", \"start\": \"next start\", \"migrate\": \"drizzle-kit migrate\", \"grant-admin\": \"tsx scripts/grant-admin.ts\" },"
+          }
+        ],
+        "name": "migrate",
+        "purpose": "data",
+        "run": "npm run migrate"
+      },
+      {
+        "does": "tsx scripts/grant-admin.ts",
+        "evidence": [
+          {
+            "extractor": "scanner:workflow",
+            "file": "package.json",
+            "line": 4,
+            "root": "fullstack",
+            "snippet": "\"scripts\": { \"dev\": \"next dev\", \"build\": \"next build\", \"start\": \"next start\", \"migrate\": \"drizzle-kit migrate\", \"grant-admin\": \"tsx scripts/grant-admin.ts\" },"
+          }
+        ],
+        "name": "grant-admin",
+        "purpose": "other",
+        "run": "npm run grant-admin"
+      }
+    ],
+    "docs": [],
+    "firstRun": [],
+    "needs": [
+      {
+        "evidence": [
+          {
+            "extractor": "scanner:workflow",
+            "file": "package.json",
+            "line": 4,
+            "root": "fullstack",
+            "snippet": "\"scripts\": { \"dev\": \"next dev\", \"build\": \"next build\", \"start\": \"next start\", \"migrate\": \"drizzle-kit migrate\", \"grant-admin\": \"tsx scripts/grant-admin.ts\" },"
+          }
+        ],
+        "kind": "install",
+        "name": "npm install"
+      },
+      {
+        "evidence": [
+          {
+            "extractor": "scanner:workflow",
+            "file": ".env.example",
+            "line": 1,
+            "root": "fullstack",
+            "snippet": "DATABASE_URL=postgres://***:***@localhost:5432/toolshed"
+          }
+        ],
+        "kind": "env-file",
+        "name": ".env.example"
+      }
+    ],
+    "tests": {
+      "folders": [
+        {
+          "evidence": [
+            {
+              "extractor": "scanner:tests",
+              "file": "src/domain/late-fee.test.ts",
+              "line": 1,
+              "root": "fullstack",
+              "snippet": "import { lateFee } from './late-fee';"
+            }
+          ],
+          "files": 1,
+          "root": "fullstack"
+        }
+      ],
+      "runners": []
+    }
   }
 }

@@ -1,6 +1,6 @@
 // Detector: source-level imports, used to build the *code dependency* graph
 // (Service Map). These facts never imply runtime communication.
-//   import        { spec, resolved? (relative path within the root) , lang }
+//   import        { spec, resolved? (relative path within the root), typeOnly? (erased by the compiler), lang }
 //   code-package  { name } (Java/Kotlin package or C# namespace declared by the file)
 import { CODE_LANGS, langOf } from '../source.mjs';
 import { dirOf } from '../util.mjs';
@@ -17,6 +17,34 @@ function normalize(p) {
   return out.join('/');
 }
 
+/** The file a relative or aliased (`@/x`, `~/x`) specifier points at, or null. */
+export function resolveJs(spec, dir, fileSet) {
+  const pick = (base) => JS_EXT.map((e) => base + e).find((p) => fileSet.has(p)) || null;
+  if (spec.startsWith('.')) {
+    const base = normalize(`${dir}/${spec}`);
+    return pick(base) || pick(base.replace(/\.jsx?$/, '')) || null; // `./x.js` written for `x.ts`
+  }
+  if (!/^[@~]\//.test(spec)) return null;
+  for (const c of ['src/', 'app/', ''].map((p) => normalize(`${p}${spec.slice(2)}`)))
+    for (let d = dir; ; d = dirOf(d)) {
+      const hit = pick(normalize(`${d}/${c}`));
+      if (hit) return hit;
+      if (!d) break;
+    }
+  return null;
+}
+
+/** `import type … from` and `import { type A, type B } from`: they leave no trace at run time. */
+function typeOnly(code, i) {
+  let k = i;
+  while (k > 0 && i - k < 60 && !/^\s*(import|export)\b/.test(code[k])) k--;
+  const s = code.slice(k, i + 1).join(' ');
+  if (/^\s*(import|export)\s+type\b(?!\s*(,|from\b))/.test(s)) return true;
+  const m = s.match(/^\s*(?:import|export)\s*\{([^}]*)\}\s*from/);
+  const names = m && m[1].split(',').map((x) => x.trim()).filter(Boolean);
+  return Boolean(names?.length && names.every((x) => /^type\s+\w/.test(x)));
+}
+
 export default {
   id: 'imports',
   match: (rel, lang) => CODE_LANGS.has(lang),
@@ -24,30 +52,15 @@ export default {
     const { code, lang, rel, fileSet } = ctx;
     const out = [];
     const dir = dirOf(rel);
-    const add = (i, spec, resolved) => out.push({ type: 'import', lang, spec, resolved: resolved || null, file: rel, dir, evidence: [ctx.ev(i, 'imports')] });
+    // `@prisma/client` is generated from the schema: a change there reaches every file that imports it.
+    const schemas = [...(/@prisma\/client/.test(ctx.text) ? fileSet : [])].filter((f) => /\.prisma$/.test(f));
+    const add = (i, spec, resolved, erased) => out.push({ type: 'import', lang, spec, ...(spec === '@prisma/client' && schemas.length === 1 ? { generatedFrom: schemas[0] } : {}), resolved: resolved || null, ...(erased ? { typeOnly: true } : {}), file: rel, dir, evidence: [ctx.ev(i, 'imports')] });
 
     if (lang === 'js') {
       code.forEach((l, i) => {
         for (const m of l.matchAll(/(?:\bfrom\s+|^\s*import\s+|require\(\s*|import\(\s*)['"]([^'"]+)['"]/g)) {
           const spec = m[1];
-          if (spec.startsWith('.')) {
-            const base = normalize(`${dir}/${spec}`);
-            const hit = JS_EXT.map((e) => base + e).find((p) => fileSet.has(p)) || base.replace(/\.js$/, '.ts');
-            add(i, spec, fileSet.has(hit) ? hit : null);
-          } else if (/^[@~]\//.test(spec)) {
-            // common path aliases (@/x, ~/x) -> src/x
-            const candidates = ['src/', 'app/', ''].map((p) => normalize(`${p}${spec.slice(2)}`));
-            let hit = null;
-            for (const c of candidates) {
-              for (let d = dir; ; d = dirOf(d)) {
-                const base = normalize(`${d}/${c}`);
-                hit = JS_EXT.map((e) => base + e).find((p) => fileSet.has(p));
-                if (hit || !d) break;
-              }
-              if (hit) break;
-            }
-            add(i, spec, hit);
-          } else add(i, spec, null);
+          add(i, spec, resolveJs(spec, dir, fileSet), /^\s*from|\bfrom\s/.test(m[0]) && typeOnly(code, i));
         }
       });
     } else if (lang === 'py') {

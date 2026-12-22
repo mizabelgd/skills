@@ -7,6 +7,7 @@
 //   unverified - something is referenced but its target could not be resolved
 import { lookup, classifyImage, classifyTerraform, SCHEME_TECH, brokerEngine } from './catalog.mjs';
 import { RULES, byRisk } from './risk-rules.mjs';
+import { requestPath, resolveVerbs } from './detectors/http-verbs.mjs';
 import { dirOf, isWithin, slug, prettyName, mergeEvidence, capEvidence, LOCAL_HOSTS, byId, uniq, uniqBy } from './util.mjs';
 
 export const SCHEMA_VERSION = '1.0';
@@ -58,6 +59,11 @@ function normPath(p) {
     .replace(/\/+$/, '') || '/';
 }
 
+const TEST_RUNNERS = {
+  vitest: 'Vitest', jest: 'Jest', mocha: 'Mocha', ava: 'AVA', '@playwright/test': 'Playwright', playwright: 'Playwright', cypress: 'Cypress', pytest: 'pytest', testify: 'Testify',
+  'github.com/stretchr/testify': 'Testify', xunit: 'xUnit', NUnit: 'NUnit', junit: 'JUnit', 'junit-jupiter': 'JUnit', 'spring-boot-starter-test': 'Spring Boot Test', 'phpunit/phpunit': 'PHPUnit', rspec: 'RSpec', 'rspec-rails': 'RSpec',
+};
+
 class Builder {
   constructor(inventory) {
     this.inv = inventory;
@@ -105,7 +111,14 @@ class Builder {
     return full;
   }
 
+  /** One question per subject: the same target read in ten files is one thing to find out, with ten places. */
   unknown(subject, reason, evidence = [], related = []) {
+    const same = this.unknowns.find((u) => u.subject === subject && u.reason === reason);
+    if (same) {
+      same.evidence = mergeEvidence(same.evidence, evidence);
+      same.related = uniq([...same.related, ...related]);
+      return;
+    }
     this.unknowns.push({ subject, reason, evidence: mergeEvidence(evidence), related });
   }
 }
@@ -118,7 +131,7 @@ const minConf = (...cs) => cs.reduce((a, b) => (rank(b) < rank(a) ? b : a));
 
 export function analyze(inventory, options = {}) {
   const B = new Builder(inventory);
-  const facts = inventory.facts;
+  let facts = inventory.facts;
   const byType = (t) => facts.filter((f) => f.type === t);
   const multiRoot = inventory.roots.length > 1;
 
@@ -193,10 +206,13 @@ export function analyze(inventory, options = {}) {
 
   // Facts attributed to units
   const unitOfFact = (f) => ownerOf(f.root, f.dir) || realUnits.find((u) => u.implicit && u.root === f.root) || null;
+  const inTest = (f) => TEST_DIR.test(f.dir + '/') || TEST_FILE.test((f.file || '').split('/').pop());
+  const serves = new Map(realUnits.map((u) => [u, u.deps.some((d) => !d.dev && lookup(d.ecosystem, d.name)?.category === 'server')]));
+  facts = resolveVerbs(facts, { servesHttp: (f) => serves.get(unitOfFact(f)) || false, isTest: inTest });
   const factsOf = new Map(realUnits.map((u) => [u, []]));
   for (const f of facts) {
     const u = unitOfFact(f);
-    if (u && !TEST_DIR.test(f.dir + '/') && !TEST_FILE.test((f.file || '').split('/').pop())) factsOf.get(u).push(f);
+    if (u && !inTest(f)) factsOf.get(u).push(f);
   }
 
   // ---------------------------------------------------------- classification
@@ -220,8 +236,11 @@ export function analyze(inventory, options = {}) {
     for (const d of u.deps) {
       const info = lookup(d.ecosystem, d.name);
       if (!info) continue;
+      if (d.indirect && !uf.some((f) => f.type === 'lib-import' && f.tech === info.tech)) continue; // Flask, because Locust needs it: not what this unit is built on
       if (!d.dev) (cats[info.category] ||= []).push({ d, info });
-      if (!d.dev || info.category === 'ui') techs.push(info.tech);
+      // An HTTP client that only tests import, or that only another package needs, says nothing about the unit.
+      const idle = info.category === 'http' && ['npm', 'pypi'].includes(d.ecosystem) && !uf.some((f) => f.type === 'lib-import' && f.tech === info.tech);
+      if ((!d.dev || info.category === 'ui') && !idle) techs.push(info.tech);
       relevantDeps.push({ name: d.name, version: d.version, ecosystem: d.ecosystem, category: info.category, tech: info.tech, dev: Boolean(d.dev), evidence: d.evidence });
     }
     const routesHere = uf.filter((f) => f.type === 'route');
@@ -368,18 +387,87 @@ export function analyze(inventory, options = {}) {
   }
   const nodeOfFile = (root, file) => moduleOfFile.get(`${root}|${file}`) || ownerOf(root, dirOf(file))?.id || null;
 
+  // ---------------------------------------------------------- gRPC contracts
+  // A generated stub is named after its service, so creating one, or registering an implementation, is proof of who
+  // calls and who serves. Every unit may carry its own copy of the .proto: only the one that registers it serves it.
+  const contracts = new Map();
+  for (const p of byType('proto-service')) {
+    if (inTest(p)) continue;
+    const c = contracts.get(p.name) || contracts.set(p.name, { service: p.name, rpcs: [], protos: [], servers: [], clients: [] }).get(p.name);
+    c.rpcs = uniq([...c.rpcs, ...p.rpcs]);
+    c.protos.push(...p.evidence);
+  }
+  const contractOf = (name) => contracts.get(name) || contracts.get(`${name}Service`) || contracts.get(name.replace(/Service$/, ''));
+  for (const f of facts) {
+    if ((f.type !== 'grpc-server' && f.type !== 'grpc-client') || inTest(f)) continue;
+    const c = contractOf(f.service);
+    const u = unitOfFact(f);
+    if (!c || !u) continue;
+    const list = f.type === 'grpc-server' ? c.servers : c.clients;
+    const x = list.find((s) => s.unit === u.id) || list[list.push({ unit: u.id, ...(f.type === 'grpc-client' ? { rpcs: [] } : {}), evidence: [] }) - 1];
+    x.evidence = mergeEvidence(x.evidence, f.evidence);
+    const lower = (s) => s[0].toLowerCase() + s.slice(1);
+    for (const [m, ev] of f.methods || []) {
+      const rpc = c.rpcs.find((r) => r === m || ((f.lang === 'js' || f.lang === 'java') && lower(r) === m) || (f.lang === 'cs' && `${r}Async` === m));
+      if (!rpc) continue;
+      x.evidence = mergeEvidence(x.evidence, [ev]);
+      x.rpcs = uniq([...x.rpcs, rpc]);
+    }
+  }
+  for (const c of contracts.values()) {
+    c.clients = c.clients.filter((x) => !c.servers.some((s) => s.unit === x.unit)); // a test client beside the server
+    for (const cl of c.clients)
+      for (const s of c.servers)
+        B.rel({ kind: 'runtime-call', from: cl.unit, to: s.unit, protocol: 'gRPC', mode: 'sync', confidence: c.servers.length === 1 ? 'confirmed' : 'inferred', rationale: c.servers.length === 1 ? undefined : `${c.servers.length} units register ${c.service}; which one answers depends on the address.`, labels: cl.rpcs.length ? cl.rpcs : [c.service], evidence: cl.evidence });
+  }
+
   // ---------------------------------------------------------- interfaces
   const mounts = byType('route-mount');
+  /** The prefix of a router file, through every router that mounts it in turn, and the lines that say so. */
+  const mountOf = (root, file, seen = []) => {
+    const m = mounts.filter((x) => x.root === root && x.target === file && x.file !== file && !seen.includes(x.file)).sort((a, b) => b.prefix.length - a.prefix.length)[0];
+    if (!m) return null;
+    const outer = mountOf(root, m.file, [...seen, file]);
+    return { prefix: (outer?.prefix || '') + m.prefix.replace(/\/$/, ''), evidence: mergeEvidence(outer?.evidence || [], m.prefix ? m.evidence : []) };
+  };
   for (const r of byType('route')) {
+    if (inTest(r)) continue;
+    const served = r.service && contracts.get(r.service)?.servers;
+    if (served?.length) {
+      for (const s of served) {
+        const c = B.components.get(s.unit);
+        if (!c || (c.interfaces || []).some((i) => i.method === 'RPC' && i.path === r.path)) continue;
+        const at = s.evidence[0];
+        for (const id of uniq([s.unit, nodeOfFile(at.root, at.file)]).filter(Boolean)) (B.components.get(id).interfaces ||= []).push({ type: 'grpc', method: 'RPC', path: r.path, framework: r.framework, evidence: [at, ...r.evidence], handler: { root: at.root, file: at.file, line: at.line } });
+      }
+      continue;
+    }
     const u = unitOfFact(r);
     if (!u) continue;
-    const mount = mounts.find((m) => m.root === r.root && m.target === r.file);
-    const path = mount ? (mount.prefix.replace(/\/$/, '') + (r.path === '/' ? '' : r.path)) || '/' : r.path;
-    const entry = { type: { RPC: 'grpc', GRAPHQL: 'graphql', PAGE: 'page', ACTION: 'action' }[r.method] || 'http', method: r.method, path, framework: r.framework, evidence: mergeEvidence(r.evidence, mount ? mount.evidence : []), handler: { root: r.root, file: r.file, line: r.evidence[0].line, uses: r.uses } }; // `handler` is for mergeModel only
+    const mount = mountOf(r.root, r.file);
+    const path = mount ? (mount.prefix + (r.path === '/' ? '' : r.path)) || '/' : r.path;
+    const entry = { type: { RPC: 'grpc', GRAPHQL: 'graphql', PAGE: 'page', ACTION: 'action' }[r.method] || 'http', method: r.method, path, framework: r.framework, evidence: [...r.evidence, ...(mount ? mount.evidence : [])], handler: { root: r.root, file: r.file, line: r.evidence[0].line, uses: r.uses } }; // `handler` is for mergeModel only
     for (const id of uniq([u.id, nodeOfFile(r.root, r.file)]).filter(Boolean)) {
       const c = B.components.get(id);
       if (c) (c.interfaces ||= []).push(entry);
     }
+  }
+
+  // ---------------------------------------------------------- calls to an API
+  // Requests the code of a unit sends to a server that is not named on the line (a wrapper, a relative URL, a base URL
+  // from the environment): one entry per file, method and path. Calls to a named host are relations.
+  for (const u of realUnits) {
+    const calls = new Map();
+    for (const f of factsOf.get(u)) {
+      if (f.type !== 'api-call' && !(f.type === 'http-call' && !f.url && f.path && !f.builds)) continue;
+      if (/\.min\.js$/.test(f.file)) continue;
+      const path = requestPath(f.path);
+      if (path !== '/' && !/^\/.*[^/:]/.test(path.replace(/:param/g, ''))) continue; // nothing but parameters: it says nothing
+      const k = `${f.file}|${f.method}|${path}`;
+      const c = calls.get(k) || calls.set(k, { method: f.method, path, confidence: f.confidence || 'confirmed', evidence: [] }).get(k);
+      c.evidence = capEvidence(mergeEvidence(c.evidence, f.evidence)).evidence;
+    }
+    if (calls.size) B.components.get(u.id).calls = [...calls.values()].sort((a, b) => a.evidence[0].file.localeCompare(b.evidence[0].file) || a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
   }
 
   // ---------------------------------------------------------- code deps
@@ -393,9 +481,15 @@ export function analyze(inventory, options = {}) {
     if (!javaPkgIndex.has(k)) javaPkgIndex.set(k, p.file);
   }
   const sourceSet = new Set(realUnits.flatMap((u) => (u.files || []).map((f) => `${u.root}|${f}`)));
-  const fileImports = new Map(); // root|from|to -> [root, from, to, line], source files only
-  for (const im of byType('import')) {
-    if (!sourceSet.has(`${im.root}|${im.file}`)) continue; // tests import everything: they say nothing about the design
+  const testImports = [];
+  const helperImports = []; // the application importing a mock or a fixture, when those folders are read
+  const fileImports = new Map(); // root|from|to -> [root, from, to, line, typeOnly?], source files only
+  for (const im of byType('import').sort((a, b) => Number(Boolean(a.typeOnly)) - Number(Boolean(b.typeOnly)))) {
+    if (!sourceSet.has(`${im.root}|${im.file}`)) {
+      // Tests import everything: they say nothing about the design, only about what they cover (`query impact`).
+      if (im.resolved && im.resolved !== im.file && inTest(im)) testImports.push([im.root, im.file, im.resolved, im.evidence[0].line]);
+      continue;
+    }
     const fromNode = nodeOfFile(im.root, im.file);
     if (!fromNode) continue;
     const fromUnit = ownerOf(im.root, im.dir);
@@ -424,12 +518,14 @@ export function analyze(inventory, options = {}) {
     }
     if (toFile && toFile !== im.file && sourceSet.has(`${im.root}|${toFile}`)) {
       const k = `${im.root}|${im.file}|${toFile}`;
-      if (!fileImports.has(k)) fileImports.set(k, [im.root, im.file, toFile, im.evidence[0].line]);
+      if (!fileImports.has(k)) fileImports.set(k, [im.root, im.file, toFile, im.evidence[0].line, ...(im.typeOnly ? [true] : [])]);
     }
+    if (im.resolved && im.resolved !== im.file && !sourceSet.has(`${im.root}|${im.resolved}`)) helperImports.push([im.root, im.file, im.resolved, im.evidence[0].line]);
+    if (im.generatedFrom) fileImports.set(`${im.root}|${im.file}|${im.generatedFrom}`, [im.root, im.file, im.generatedFrom, im.evidence[0].line]);
     if (!toNode || toNode === fromNode) continue;
     // never connect a module to its own parent unit (that is containment, not dependency)
     if (contains(fromNode, toNode) || contains(toNode, fromNode)) continue;
-    B.rel({ kind: 'code-dependency', from: fromNode, to: toNode, mode: 'sync', confidence: 'confirmed', evidence: im.evidence, labels: ['import'], count: 1 });
+    B.rel({ kind: 'code-dependency', from: fromNode, to: toNode, mode: 'sync', confidence: 'confirmed', evidence: im.typeOnly && B.relations.has(`code-dependency:${fromNode}->${toNode}`) && !B.relations.get(`code-dependency:${fromNode}->${toNode}`).typeOnly ? [] : im.evidence, labels: ['import'], count: 1, ...(im.typeOnly ? { typeOnly: true } : {}) });
   }
 
   // ---------------------------------------------------------- key files
@@ -659,7 +755,7 @@ export function analyze(inventory, options = {}) {
 
   // CI/CD pipelines
   for (const p of byType('pipeline')) {
-    B.comp({ id: `ci:${p.root}/${p.file}`, name: p.name, kind: 'pipeline', parent: multiRoot ? `repo:${p.root}` : undefined, root: p.root, confidence: 'confirmed', tech: [p.system], evidence: [p.evidence[0], ...p.deploys.map((d) => d.evidence)], properties: { jobs: p.jobs, deploysTo: p.deploys.map((d) => d.target) } });
+    B.comp({ id: `ci:${p.root}/${p.file}`, name: p.name, kind: 'pipeline', parent: multiRoot ? `repo:${p.root}` : undefined, root: p.root, confidence: 'confirmed', tech: [p.system], evidence: [p.evidence[0], ...p.deploys.map((d) => d.evidence)], properties: { jobs: p.jobs, deploysTo: p.deploys.map((d) => d.target), ...(p.triggers?.length ? { triggers: p.triggers } : {}), ...(p.inputs?.length ? { inputs: p.inputs } : {}) } });
   }
 
   // ---------------------------------------------------------- resolution helpers
@@ -677,7 +773,7 @@ export function analyze(inventory, options = {}) {
     return c ? uniq([...(c.tech || []), c.properties?.engine].filter(Boolean)) : [];
   };
   const instancesOfTech = (root, tech) =>
-    [...B.components.values()].filter((c) => c.root === root && ['database', 'cache', 'queue', 'storage', 'topic'].includes(c.kind) && techOf(c.id).some((t) => t === tech || t.includes(tech) || tech.includes(t)));
+    [...B.components.values()].filter((c) => c.root === root && !c.id.startsWith('unresolved:') && ['database', 'cache', 'queue', 'storage', 'topic'].includes(c.kind) && techOf(c.id).some((t) => t === tech || t.includes(tech) || tech.includes(t)));
   const extComp = (hostName, evidence, conf, rationale) => {
     const vendor = vendorOf(hostName);
     const id = `ext:${slug(vendor || hostName)}`;
@@ -719,6 +815,8 @@ export function analyze(inventory, options = {}) {
         storeUse.set(f.tech, e);
       }
     }
+    // The engine comes from the ORM's own configuration; the files that import the ORM are the ones that reach the store.
+    if (storeUse.size === 1 && uf.some((f) => f.type === 'orm-provider')) [...storeUse.values()][0].evidence.push(...uf.filter((f) => f.type === 'lib-import' && f.category === 'orm').flatMap((f) => f.evidence));
     // ORM imported without explicit engine: engine from driver deps
     if (uf.some((f) => f.type === 'lib-import' && f.category === 'orm') && !storeUse.size) {
       const driver = Object.values(u.cats || {}).flat().find((x) => x.info.category === 'datastore');
@@ -750,10 +848,11 @@ export function analyze(inventory, options = {}) {
       if (inst.length === 1) {
         B.rel({ kind: 'runtime-call', from: u.id, to: inst[0].id, protocol: tech, mode: 'sync', confidence: 'inferred', rationale: `${tech} client is used and ${inst[0].name} is the only ${tech} instance found; no configuration ties them together.`, labels: ['client'], evidence: [...use.evidence, ...inst[0].evidence.slice(0, 1)] });
       } else {
+        const via = uf.find((f) => f.type === 'env-read' && /(URL|URI|DSN|HOST|CONNECTION\w*)$/.test(f.name) && use.evidence.some((e) => e.file === f.file))?.name;
         const id = `unresolved:${u.root}/${u.dir || '.'}/${slug(tech)}`;
         B.comp({ id, name: `${tech} (target unknown)`, kind: use.kind === 'cache' ? 'cache' : 'database', root: u.root, confidence: 'unverified', tech: [tech], evidence: use.evidence.slice(0, 1), rationale: inst.length ? `${inst.length} ${tech} instances exist; none could be linked by configuration.` : `No ${tech} instance is declared in compose, Kubernetes, Helm or Terraform files.`, properties: { engine: tech } });
         B.rel({ kind: 'runtime-call', from: u.id, to: id, protocol: tech, mode: 'sync', confidence: 'unverified', rationale: 'Client usage proven in code; the target instance is unknown.', labels: ['client'], evidence: use.evidence });
-        B.unknown(`${u.displayName} → ${tech}`, inst.length ? `Several ${tech} instances (${inst.map((i) => i.name).join(', ')}); none linked by configuration.` : `${tech} client used in code, but no instance or connection configuration was found.`, use.evidence.slice(0, 2), [u.id]);
+        B.unknown(`${u.displayName} → ${tech}`, inst.length ? `Several ${tech} instances (${inst.map((i) => i.name).join(', ')}); none linked by configuration.` : via ? `${tech} is reached through ${via}, which no scanned file sets; the instance is not in the repository.` : `${tech} client used in code, but no instance or connection configuration was found.`, use.evidence.slice(0, 2), [u.id]);
       }
     }
 
@@ -792,6 +891,7 @@ export function analyze(inventory, options = {}) {
       } else if (f.path) {
         // relative URL: same-origin backend. Match by route path (inferred).
         const want = normPath(f.path);
+        if (want === '/' && realUnits.filter((o) => (B.components.get(o.id).interfaces || []).some((i) => i.type !== 'action' && normPath(i.path) === '/')).length > 1) continue; // every server has a `/`: it tells nothing
         const hits = [];
         for (const o of realUnits) {
           const c = B.components.get(o.id);
@@ -884,6 +984,15 @@ export function analyze(inventory, options = {}) {
       B.rel({ kind: 'config', from: x.id, to: r.id, mode: 'sync', confidence: minConf('confirmed', r.conf || 'confirmed'), rationale: r.conf === 'inferred' ? 'Target host is linked to its component heuristically.' : undefined, labels: [e.name], evidence: [e.evidence] });
     }
 
+  // A wrapper hides the address (`axios.create({ baseURL: env.API_URL })`): the requests are known, who answers is not.
+  for (const u of realUnits) {
+    const c = B.components.get(u.id);
+    const own = new Set((c.interfaces || []).map((i) => normPath(i.path)));
+    const open = (c.calls || []).filter((x) => !own.has(normPath(x.path)));
+    if (!open.length || [...B.relations.values()].some((r) => r.kind === 'runtime-call' && r.from === u.id && /HTTP/.test(r.protocol || ''))) continue;
+    B.unknown(`${u.displayName} → API`, `${open.length} request(s) go through a client whose address is not written where it is created; which server answers them is not known.`, open[0].evidence.slice(0, 1), [u.id]);
+  }
+
   // ---------------------------------------------------------- gateways (nginx)
   for (const p of byType('proxy')) {
     let gw = byType('compose-service').find((s) => s.root === p.root && s.volumes.some((v) => normalizeDir(s.dir, v.split(':')[0]) === p.file));
@@ -917,7 +1026,11 @@ export function analyze(inventory, options = {}) {
   // Tables / models belong to the unit that declares them. They are also listed on a data store
   // when the unit has exactly one link to a store of that kind (inferred, with the reason recorded).
   for (const u of realUnits) {
-    const ents = factsOf.get(u).filter((f) => f.type === 'entity');
+    // Migrations run in file order: a table dropped after its last CREATE no longer exists. Only SQL says so.
+    const gone = new Set();
+    const order = (f) => `${f.file}|${String(f.evidence[0].line).padStart(7, '0')}`;
+    for (const f of factsOf.get(u).filter((x) => x.type === 'entity-drop' || (x.type === 'entity' && x.tech === 'SQL')).sort((a, b) => order(a).localeCompare(order(b)))) f.type === 'entity-drop' ? gone.add(f.name.toLowerCase()) : gone.delete(f.name.toLowerCase());
+    const ents = factsOf.get(u).filter((f) => f.type === 'entity' && !(f.tech === 'SQL' && gone.has(f.name.toLowerCase())));
     if (!ents.length) continue;
     const list = uniqByName(ents).map((f) => ({ name: f.name, tech: f.tech, style: f.style, evidence: f.evidence.slice(0, 1) }));
     const named = new Map(ents.flatMap((f) => [[f.name.toLowerCase(), f.name], ...(f.symbol ? [[`$${f.symbol}`, f.name]] : [])]));
@@ -949,12 +1062,12 @@ export function analyze(inventory, options = {}) {
   // Where the code reads each one, and which files of the repository set it (names only, never values).
   for (const u of realUnits) {
     const vars = new Map();
-    const at = (name) => vars.get(name) || vars.set(name, { name, reads: [], setIn: [] }).get(name);
-    for (const f of factsOf.get(u)) if (f.type === 'env-read' && f.name !== 'NODE_ENV') at(f.name).reads.push(...f.evidence);
+    const at = (name) => vars.get(name) || vars.set(name, { name, reads: [], setIn: [], need: [] }).get(name);
+    for (const f of factsOf.get(u)) if (f.type === 'env-read') (at(f.name).reads.push(...f.evidence), at(f.name).need.push(f.required));
     for (const d of envDefsOf.get(u)) if (vars.has(d.name)) at(d.name).setIn.push(d.via);
     if (!vars.size) continue;
     B.components.get(u.id).env = [...vars.values()]
-      .map((v) => ({ name: v.name, reads: capEvidence(mergeEvidence(v.reads)).evidence, setIn: uniq(v.setIn).sort() }))
+      .map((v) => ({ name: v.name, reads: capEvidence(mergeEvidence(v.reads)).evidence, setIn: uniq(v.setIn).sort(), ...(v.need.includes(true) ? { required: true } : v.need.every((x) => x === false) ? { required: false } : {}) }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
@@ -984,6 +1097,11 @@ export function analyze(inventory, options = {}) {
   if (inventory.errors.length) B.limitations.push(`${inventory.errors.length} file(s) could not be parsed by a detector (see validation.parseErrors).`);
   const testDirs = inventory.skipped.testDirs || [];
   if (testDirs.length) B.limitations.push(`${testDirs.length} test/fixture/example folder(s) were not scanned (${testDirs.slice(0, 5).join(', ')}${testDirs.length > 5 ? ', …' : ''}). Set "scanTestDirs": true in .archimaps/config.json to include them.`);
+  // A folder skipped as test code that the application itself imports, such as a mock server used in development.
+  for (const dir of inventory.skipped.testDirs || []) {
+    const im = byType('import').find((f) => !f.resolved && !inTest(f) && !/^[^./@~]/.test(f.spec) && `${f.root}/${normalizeDir(f.spec.startsWith('.') ? f.dir : 'src', f.spec.replace(/^[@~]\//, ''))}/`.startsWith(`${dir}/`));
+    if (im) B.limitations.push(`${dir} was skipped as a test folder, but ${im.file}:${im.evidence[0].line} imports it. Set "scanTestDirs": true to include it.`);
+  }
   if (inventory.skipped.large.length) B.limitations.push(`${inventory.skipped.large.length} file(s) larger than 1 MB were skipped.`);
   const unsupported = Object.entries(inventory.stats.byLang).filter(([l]) => ['rb', 'php', 'rs', 'ex'].includes(l));
   if (unsupported.length) B.limitations.push(`Partial detector coverage for: ${unsupported.map(([l, n]) => `${l} (${n} files)`).join(', ')}. Analyst review recommended.`);
@@ -996,11 +1114,24 @@ export function analyze(inventory, options = {}) {
   for (const f of byType('risk')) {
     const rule = RULES[f.rule];
     if (!rule) continue;
+    if (f.rule === 'OPS-IMAGE-UNPINNED' && byType('built-image').some((b) => b.root === f.root && f.detail.includes(`\`${b.image}\``))) continue; // Skaffold builds it and writes the tag
+    if (f.rule === 'SEC-CONTAINER-ROOT') {
+      const run = workloads.filter((w) => w.unit && w.unit === unitOfFact(f));
+      if (run.length && run.every((w) => w.nonRoot)) continue; // the image allows root; every manifest that runs it does not
+    }
     const cites = (c) => (c.evidence || []).some((e) => e.root === f.root && e.file === f.file);
     let owner = f.subject ? [...B.components.values()].find((c) => c.name === f.subject && cites(c)) : null;
     const ownerId = owner?.id || nodeOfFile(f.root, f.file) || unitOfFact(f)?.id || null;
     const ev = f.evidence[0];
+    // The same fallback written in three files is one secret to rotate, with three places.
+    const twin = f.variable && risks.find((r) => r.rule === f.rule && r.variable === f.variable && r.evidence[0].root === f.root);
+    if (twin) {
+      twin.evidence.push(ev);
+      twin.components = uniq([...twin.components, ...[ownerId, owner && unitForBuild.get(owner.id)?.id].filter(Boolean)]);
+      continue;
+    }
     risks.push({
+      ...(f.variable ? { variable: f.variable } : {}),
       id: `${f.rule}:${f.root}/${f.file}:${ev.line}`,
       rule: f.rule,
       severity: rule.severity,
@@ -1015,6 +1146,100 @@ export function analyze(inventory, options = {}) {
       evidence: [ev],
     });
   }
+
+  // ---------------------------------------------------------- how to run, test and ship
+  const runners = [];
+  for (const u of realUnits.concat(units.filter((x) => x.workspaceOnly)))
+    for (const d of u.deps) {
+      const tool = TEST_RUNNERS[d.name] || TEST_RUNNERS[d.name.split(':').pop()];
+      if (tool && !d.indirect && !runners.some((r) => r.name === tool && r.evidence[0].root === u.root)) runners.push({ name: tool, evidence: [d.evidence] });
+    }
+  const testFolders = new Map();
+  for (const [root, files] of Object.entries(inventory.testFiles || {}))
+    for (const f of files) {
+      const parts = f.split('/');
+      const i = parts.findIndex((s) => s !== '__tests__' && TEST_DIR.test(`${s}/`)); // `__tests__` sits beside the code it tests
+      const k = `${root}|${i === -1 ? '' : parts.slice(0, i + 1).join('/')}`;
+      const t = testFolders.get(k) || testFolders.set(k, { root, ...(i === -1 ? {} : { path: parts.slice(0, i + 1).join('/') }), files: 0, evidence: [{ root, file: f, line: 1, extractor: 'scanner:tests' }] }).get(k);
+      t.files++;
+    }
+  const DOC_FIRST = (f) => (/(^|\/)README/i.test(f.file) ? 0 : 1) + f.file.split('/').length;
+  const near = (a, b) => a.file.split('/').length - b.file.split('/').length || a.file.localeCompare(b.file) || a.evidence[0].line - b.evidence[0].line;
+  const scripts = new Set(byType('command').filter((c) => /package\.json$/.test(c.file)).map((c) => c.name));
+  const BUILTIN = /^(install|i|ci|add|test|start|exec|dlx|create|init|run|global|set|config|why|audit|link|login|publish|up|update|workspace|workspaces)$/;
+  // First run: the commands of the first document that gives any, in its order. A script it names that no package.json has is flagged.
+  const docCommands = byType('doc-command').filter((c) => !inTest(c)).sort((a, b) => DOC_FIRST(a) - DOC_FIRST(b) || near(a, b));
+  const typed = docCommands.filter((c) => ['setup', 'run', 'data'].includes(c.purpose));
+  const sameDoc = (d) => (c) => Boolean(d) && c.root === d.root && c.file === d.file;
+  const devDoc = typed.find((c) => /(^|\/)(DEVELOP|CONTRIBUTING|HACKING)[^/]*$/i.test(c.file) && c.file !== typed[0].file); // the README often covers using it, this one working on it
+  const firstDoc = typed.filter((c) => sameDoc(typed[0])(c) || sameDoc(devDoc)(c));
+  // Shipping: what the first README says about deploying, then the document written for it.
+  const shipTyped = docCommands.filter((c) => c.purpose === 'ship');
+  const shipReadme = shipTyped.find((c) => typed[0] ? sameDoc(typed[0])(c) : !c.dir);
+  const shipDoc = shipTyped.filter((c) => c !== shipReadme && !sameDoc(shipReadme)(c)).sort((a, b) => Number(/^\./.test(a.file)) - Number(/^\./.test(b.file)) || Number(!/releas/i.test(a.file)) - Number(!/releas/i.test(b.file)) || near(a, b)).find((c) => /(^|\/)(releas|deploy|publish)[^/]*(\/|\.)/i.test(c.file));
+  const missingScript = (run) => {
+    const m = run.match(/^(npm|pnpm|yarn|bun)\s+(run\s+)?([\w:.-]+)\s*$/);
+    return Boolean(m && scripts.size && !scripts.has(m[3]) && (m[2] || (m[1] !== 'npm' && !BUILTIN.test(m[3]))));
+  };
+  const stepsOf = (list) => {
+    const n = {};
+    return uniqBy(list, (c) => `${c.file}|${c.option || ''}|${c.run}`).filter((c) => (n[`${c.file}|${c.option || ''}`] = (n[`${c.file}|${c.option || ''}`] || 0) + 1) <= 20)
+      .map(({ run, heading, option, either, lost, removes, evidence }) => ({ run, ...(removes ? { removes } : {}), ...(heading ? { heading } : {}), ...(option ? { option } : {}), ...(either ? { either } : {}), ...(lost || missingScript(run) ? { missing: true } : {}), evidence }));
+  };
+  const firstRun = stepsOf(firstDoc);
+  // The workflows that document names, matched by name to the pipelines found.
+  const shipPipelines = uniqBy(byType('doc-pipeline').filter((d) => sameDoc(shipDoc)(d) || sameDoc(shipReadme)(d)), (d) => d.name.toLowerCase())
+    .flatMap((d) => {
+      const p = byType('pipeline').find((x) => x.root === d.root && x.name.toLowerCase() === d.name.toLowerCase());
+      return p ? [{ name: p.name, ...(d.heading ? { heading: d.heading } : {}), evidence: [d.evidence[0], p.evidence[0]] }] : [];
+    });
+  const ship = stepsOf(shipTyped.filter((c) => sameDoc(shipReadme)(c) || sameDoc(shipDoc)(c)));
+  // Needs: what must be there first, from the files that pin or sample it.
+  const needs = [];
+  for (const t of uniqBy(byType('tool-version').filter((x) => !inTest(x)).sort(near), (x) => x.tool).slice(0, 6)) needs.push({ kind: 'tool', name: t.tool, version: t.version, evidence: t.evidence });
+  const said = byType('doc-need').filter((d) => !inTest(d) && (typed.length ? sameDoc(typed[0])(d) || sameDoc(devDoc)(d) : !d.dir)).sort((a, b) => DOC_FIRST(a) - DOC_FIRST(b) || near(a, b));
+  for (const d of uniqBy(said, (x) => x.text.toLowerCase()).slice(0, 12)) needs.push({ kind: 'stated', name: d.text, evidence: d.evidence });
+  if (!firstRun.some((c) => /\b(install|ci|sync|restore|bundle|yarn$)\b/.test(c.run)))
+    for (const m of byType('command').filter((c) => /package\.json$/.test(c.file) && !c.dir && !inTest(c)).slice(0, 1)) needs.push({ kind: 'install', name: `${m.run.split(' ')[0]} install`, evidence: m.evidence });
+  const samples = byType('env-example').filter((x) => !inTest(x)).sort((a, b) => near(a, b));
+  for (const e of samples.filter((x) => x.dir === samples[0].dir || x.dir.split('/').length > 1).slice(0, 5)) needs.push({ kind: 'env-file', name: e.file, evidence: e.evidence });
+  // Variables: those the docs call required, and those the code stops without and no file sets. The rest are in `query env`.
+  const docEnv = byType('doc-env').filter((d) => !inTest(d)).sort((a, b) => DOC_FIRST(a) - DOC_FIRST(b) || near(a, b));
+  const PLATFORM = /^(NODE_ENV|CI|DEV|PROD|MODE|PORT|HOST|HOSTNAME|HOME|PATH|DEBUG|GITHUB_\w+)$/;
+  for (const d of uniqBy(docEnv.filter((x) => x.required && !PLATFORM.test(x.name)), (x) => x.name)) if (needs.length < 40) needs.push({ kind: 'env', name: d.name, evidence: d.evidence });
+  if (!samples.length)
+    for (const c of B.components.values())
+      for (const v of (c.kind === 'module' ? [] : c.env || []).filter((x) => x.required && !x.setIn.length && !PLATFORM.test(x.name) && !needs.some((n) => n.kind === 'env' && n.name === x.name)).slice(0, 12)) if (needs.length < 40) needs.push({ kind: 'env', name: v.name, unit: c.id, evidence: v.reads.slice(0, 1) });
+  const ci = new Map();
+  for (const c of byType('ci-command').sort(near)) {
+    const k = `${c.run}|${c.dirs}${c.purpose === 'ship' ? `|${c.pipeline}` : ''}`;
+    if (!ci.has(k)) ci.set(k, { run: c.run, purpose: c.purpose, ...(c.dirs.length ? { dirs: c.dirs } : {}), ...(c.dirUnknown ? { dirUnknown: true } : {}), pipeline: c.pipeline, evidence: c.evidence });
+  }
+  // One test file or case, in the usual form of the tool behind the command: the repository does not state it.
+  const oneTest = [];
+  const one = (run, evidence) => oneTest.length < 5 && !oneTest.some((x) => x.run === run) && oneTest.push({ run, evidence });
+  for (const c of byType('command').filter((x) => !inTest(x) && x.purpose === 'test' && x.does && !/&&|;/.test(x.does)).sort(near)) {
+    const into = c.dir ? `cd ${c.dir} && ` : '';
+    if (/^nx\s+test\b/.test(c.does) && runners.some((r) => r.name === 'Jest')) one(`${into}npx ${c.does.trim()} --testFile=<file>`, c.evidence);
+    else if (/^(vitest|jest)\b/.test(c.does)) one(`${into}${c.run}${/^npm\b/.test(c.run) ? ' --' : ''} <file>`, c.evidence);
+  }
+  for (const c of ci.values()) {
+    if (c.purpose !== 'test') continue;
+    if (/^go\s+test\b/.test(c.run)) one('go test ./<package> -run <TestName>', c.evidence);
+    else if (/^dotnet\s+test\b/.test(c.run)) one(`${c.run.split(' ').slice(0, 3).join(' ')} --filter <TestName>`, c.evidence);
+    else if (/\bpytest\b/.test(c.run)) one('pytest <file>::<test>', c.evidence);
+  }
+  const workflow = {
+    needs,
+    firstRun,
+    ...(ship.length ? { ship } : {}),
+    ...(shipPipelines.length ? { shipPipelines } : {}),
+    ci: [...ci.values()].sort((a, b) => Number(a.purpose === 'ship') - Number(b.purpose === 'ship')).slice(0, 60),
+    commands: byType('command').filter((c) => !inTest(c) || (c.purpose === 'test' && /(^|\/)(e2e|tests?|cypress|playwright)\/(project|package)\.json$/.test(c.file))).sort((a, b) => a.file.split('/').length - b.file.split('/').length || a.file.localeCompare(b.file) || a.evidence[0].line - b.evidence[0].line)
+      .slice(0, 120).map(({ name, run, does, purpose, dir, evidence }) => ({ name, run, ...(does ? { does } : {}), purpose, ...(dir ? { dir } : {}), evidence })),
+    tests: { ...(oneTest.length ? { one: oneTest } : {}), runners: runners.sort((a, b) => a.name.localeCompare(b.name)), folders: [...testFolders.values()].sort((a, b) => b.files - a.files || String(a.path).localeCompare(String(b.path))).slice(0, 20) },
+    docs: byType('doc-section').filter((d) => !inTest(d)).sort((a, b) => DOC_FIRST(a) - DOC_FIRST(b) || a.file.localeCompare(b.file) || a.evidence[0].line - b.evidence[0].line).slice(0, 30).map(({ title, purpose, evidence }) => ({ title, purpose, evidence })),
+  };
 
   // ---------------------------------------------------------- finalize
   const components = [...B.components.values()].map(finalizeEvidence).sort(byId);
@@ -1031,13 +1256,18 @@ export function analyze(inventory, options = {}) {
     relations,
     flows: B.flows.sort(byId),
     unknowns: B.unknowns,
-    risks: uniqBy(risks, (r) => r.id).sort(byRisk),
+    risks: uniqBy(risks, (r) => r.id).map(({ variable, ...r }) => r).sort(byRisk),
     limitations: uniq(B.limitations),
+    workflow,
+    ...(contracts.size ? { contracts: [...contracts.values()].sort((a, b) => a.service.localeCompare(b.service)).map((c) => ({ ...c, protos: mergeEvidence(c.protos), servers: c.servers.map(finalizeEvidence), clients: c.clients.map(finalizeEvidence).sort((a, b) => a.unit.localeCompare(b.unit)) })) } : {}),
     stats: { files: inventory.stats.files, byLang: inventory.stats.byLang, facts: facts.length },
     parseErrors: inventory.errors,
     // Source files and the imports between them. `mergeModel` uses it to measure the analyst's areas; it never reaches model.json.
     codeIndex: {
       files: Object.fromEntries(inventory.roots.map((x) => [x.id, [...sourceSet].filter((k) => k.startsWith(`${x.id}|`)).map((k) => k.slice(x.id.length + 1)).sort()])),
+      lines: inventory.fileLines || {},
+      testImports: testImports.sort((a, b) => a.slice(0, 3).join('|').localeCompare(b.slice(0, 3).join('|'))),
+      ...(helperImports.length ? { helperImports: helperImports.sort((a, b) => a.slice(0, 3).join('|').localeCompare(b.slice(0, 3).join('|'))) } : {}),
       imports: [...fileImports.values()].sort((a, b) => `${a[0]}|${a[1]}|${a[2]}`.localeCompare(`${b[0]}|${b[1]}|${b[2]}`)),
     },
   };

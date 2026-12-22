@@ -1,5 +1,6 @@
 // Detector: persisted data entities (tables, ORM models, collections).
 // Emits { type: 'entity', name, tech, style, symbol? } so the Analyzer can say *what* a data store holds,
+// { type: 'entity-drop', name } for tables a later migration removes,
 // and { type: 'entity-ref', from, to?, toSymbol?, field } for foreign keys written in the schema.
 import { CODE_LANGS } from '../source.mjs';
 
@@ -27,6 +28,8 @@ export default {
         const code = l.replace(/--.*$/, '');
         const m = code.match(/\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?((?:[\w"`[\]]+\.)?[\w"`[\]]+)/i);
         if (m) add(i, m[1], 'SQL', 'table');
+        const drop = !/(^|[/._-])(down|rollback|undo|revert)([/._-]|$)/i.test(rel) && code.match(/\bdrop\s+table\s+(?:if\s+exists\s+)?((?:[\w"`[\]]+\.)?[\w"`[\]]+)/i);
+        if (drop) out.push({ type: 'entity-drop', name: clean(drop[1]), file: rel, dir: ctx.dir, evidence: [ctx.ev(i, 'entities')] });
         const alter = code.match(/\balter\s+table\s+(?:only\s+)?(?:if\s+exists\s+)?((?:[\w"`[\]]+\.)?[\w"`[\]]+)/i);
         if (m || alter) table = (m || alter)[1];
         const fk = code.match(/\breferences\s+((?:[\w"`[\]]+\.)?[\w"`[\]]+)/i);

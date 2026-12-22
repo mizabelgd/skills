@@ -81,7 +81,10 @@ export function makeEvidenceChecker({ roots, baseDir }) {
       return e;
     }
     const want = norm(redactLine(e.file, e.snippet));
-    const matches = (n) => n >= 1 && n <= lines.length && (norm(at(n)) === want || (want.length >= 12 && norm(at(n)).includes(want)));
+    // What is masked can change between versions of the skill: a masked part stands for any text, the rest must match.
+    const parts = want.split(/\*\*\*|<value not shown>/);
+    const masked = parts.length > 1 && parts.join('').replace(/\s/g, '').length >= 12 && new RegExp(parts.map((p) => p.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*'));
+    const matches = (n) => n >= 1 && n <= lines.length && (norm(at(n)) === want || (want.length >= 12 && norm(at(n)).includes(want)) || (!!masked && masked.test(norm(lines[n - 1]))));
     if (matches(e.line)) {
       e.snippet = at(e.line);
       return e;
@@ -125,6 +128,7 @@ export function validateModel(model, { baseDir }) {
     }
     const out = { ...c, evidence: checkList(c.evidence, c.id) };
     if (out.interfaces) out.interfaces = out.interfaces.map((i) => ({ ...i, evidence: checkList(i.evidence, `${c.id} ${i.method || ''} ${i.path}`), ...(i.trace ? { trace: { ...i.trace, hops: i.trace.hops.map((h) => ({ ...h, evidence: checkList(h.evidence, `${c.id} ${i.path} trace`) })).filter((h) => h.evidence.length) } } : {}) })).filter((i) => i.evidence.length || i.origin === 'declared');
+    if (out.calls) out.calls = out.calls.map((x) => ({ ...x, evidence: checkList(x.evidence, `${c.id} call ${x.method} ${x.path}`) })).filter((x) => x.evidence.length);
     if (out.entities) out.entities = out.entities.map((e) => ({ ...e, evidence: checkList(e.evidence, `${c.id} entity ${e.name}`) })).filter((e) => e.evidence.length);
     if (out.dependencies) out.dependencies = out.dependencies.map((d) => ({ ...d, evidence: d.evidence ? checkEvidence(d.evidence, `${c.id} dep ${d.name}`) || undefined : undefined }));
     if (!applyConfidenceRules(out, 'component', report)) continue;
@@ -204,6 +208,20 @@ export function validateModel(model, { baseDir }) {
   // ---- implementation level: rules, guide, use cases, lifecycles (G1, U1, L1)
   const insights = validateInsights(model, components, { checkList, report });
 
+  // ---- how to run, test and ship
+  let workflow;
+  if (model.workflow) {
+    const cited = (list, label) => (list || []).map((x) => ({ ...x, evidence: checkList(x.evidence, `workflow: ${label(x)}`) })).filter((x) => x.evidence.length);
+    const w = model.workflow;
+    workflow = { needs: cited(w.needs, (x) => x.name), firstRun: cited(w.firstRun, (x) => x.run), ...(w.ship ? { ship: cited(w.ship, (x) => x.run) } : {}), ...(w.shipPipelines ? { shipPipelines: cited(w.shipPipelines, (x) => x.name) } : {}), ci: cited(w.ci, (x) => x.run), commands: cited(w.commands, (x) => x.name), tests: { ...(w.tests?.one ? { one: cited(w.tests.one, (x) => x.run) } : {}), runners: cited(w.tests?.runners, (x) => x.name), folders: cited(w.tests?.folders, (x) => x.path || 'tests') }, docs: cited(w.docs, (x) => x.title) };
+  }
+
+  // ---- gRPC contracts: a side without a valid citation is not proven
+  const contracts = model.contracts?.map((c) => {
+    const sides = (list, what) => list.filter((x) => ids.has(x.unit)).map((x) => ({ ...x, evidence: checkList(x.evidence, `contract ${c.service} ${what}`) })).filter((x) => x.evidence.length);
+    return { ...c, protos: checkList(c.protos, `contract ${c.service}`), servers: sides(c.servers, 'server'), clients: sides(c.clients, 'client') };
+  }).filter((c) => c.protos.length);
+
   // ---- unknowns: keep, but verify evidence
   const unknowns = (model.unknowns || []).map((u) => ({ ...u, evidence: checkList(u.evidence, `unknown: ${u.subject}`) }));
 
@@ -243,6 +261,8 @@ export function validateModel(model, { baseDir }) {
     unknowns,
     risks,
     ...insights,
+    ...(workflow ? { workflow } : {}),
+    ...(contracts ? { contracts } : {}),
     sourceHashes: Object.fromEntries(Object.entries(sourceHashes).sort()),
   };
   validated.validation = {
@@ -257,7 +277,8 @@ export function validateModel(model, { baseDir }) {
       droppedEvidence: checker.report.droppedEvidence.length,
       relocatedEvidence: checker.report.relocatedEvidence,
       schemaErrors: report.schemaErrors.length,
-      byConfidence: countBy([...components, ...relations], (x) => x.confidence),
+      byConfidence: countBy([...components, ...relations], (x) => x.confidence), // structure only
+      claims: countClaims(components, insights),
     },
     rejected: report.rejected,
     downgraded: report.downgraded,
@@ -274,6 +295,18 @@ export function validateModel(model, { baseDir }) {
 
 function rank(c) {
   return { confirmed: 3, declared: 3, inferred: 2, unverified: 1 }[c] || 0;
+}
+
+/** What the analyst says about the code. A valid citation shows where to look; it does not prove the wording. */
+function countClaims(components, { guide, useCases, lifecycles }) {
+  const n = (l) => (l || []).length;
+  return {
+    rules: components.reduce((s, c) => s + n(c.rules), 0),
+    cautions: components.reduce((s, c) => s + n(c.cautions), 0),
+    guide: ['concepts', 'decisions', 'changes', 'readFirst'].reduce((s, k) => s + n(guide?.[k]), 0),
+    steps: (useCases || []).reduce((s, u) => s + n(u.steps), 0),
+    transitions: (lifecycles || []).reduce((s, l) => s + n(l.transitions), 0),
+  };
 }
 
 function countBy(list, fn) {

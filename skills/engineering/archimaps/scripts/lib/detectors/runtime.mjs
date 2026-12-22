@@ -32,6 +32,9 @@ function dockerfile(ctx) {
   const expose = [];
   let cmd = null;
   let fromLine = 0;
+  const set = new Set(); // ENV and ARG: known inside the image
+  const reads = new Map(); // ${VAR} in the start command
+  let starting = false;
   ctx.code.forEach((l, i) => {
     let m;
     if ((m = l.match(/^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)/i))) {
@@ -39,9 +42,13 @@ function dockerfile(ctx) {
       fromLine = i;
     } else if ((m = l.match(/^\s*EXPOSE\s+(.+)/i))) expose.push(...m[1].trim().split(/\s+/));
     else if ((m = l.match(/^\s*(CMD|ENTRYPOINT)\s+(.+)/i))) cmd = m[2].trim().slice(0, 160);
+    if ((m = l.match(/^\s*(?:ENV|ARG)\s+(\w+)/i))) set.add(m[1]);
+    starting = /^\s*(CMD|ENTRYPOINT)\s/i.test(l) || (starting && /\\\s*$/.test(ctx.code[i - 1] || ''));
+    if (starting) for (const v of l.matchAll(/\$\{([A-Z_][A-Z0-9_]*)(:?-[^}]*)?\}|\$([A-Z_][A-Z0-9_]*)/g)) if (!reads.has(v[1] || v[3])) reads.set(v[1] || v[3], { i, fallback: Boolean(v[2]) });
   });
   if (!baseImages.length) return [];
-  return [{ type: 'dockerfile', file: ctx.rel, dir: ctx.dir, baseImages, expose, cmd, evidence: [ctx.ev(fromLine, 'runtime:dockerfile')] }];
+  return [{ type: 'dockerfile', file: ctx.rel, dir: ctx.dir, baseImages, expose, cmd, evidence: [ctx.ev(fromLine, 'runtime:dockerfile')] },
+    ...[...reads].filter(([n]) => !set.has(n)).map(([name, r]) => ({ type: 'env-read', name, ...(r.fallback ? { required: false } : {}), file: ctx.rel, dir: ctx.dir, evidence: [ctx.ev(r.i, 'runtime:dockerfile')] }))];
 }
 
 function envEntries(environment) {

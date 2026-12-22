@@ -1046,6 +1046,7 @@
       ${myRisks.length ? `<div class="d-section"><h4>Risks · ${myRisks.filter((r) => !r.accepted).length} open${myRisks.some((r) => r.accepted) ? ` · ${myRisks.filter((r) => r.accepted).length} accepted` : ''}</h4>${myRisks.slice(0, 12).map(riskRow).join('')}${myRisks.length > 12 ? `<button class="link-btn" data-risks>All ${myRisks.length} risks</button>` : ''}</div>` : ''}
       ${c.responsibilities || c.description ? `<div class="d-section"><h4>Responsibilities</h4><p>${esc(c.responsibilities || c.description)}</p></div>` : ''}
       ${c.cautions && c.cautions.length ? `<div class="d-section"><h4>Careful when changing</h4>${claimList(c.cautions, (x) => rich(x.text), 'careful')}</div>` : ''}
+      ${(c.calls || []).length ? `<div class="d-section"><h4>Calls to an API · ${c.calls.length}</h4>${callRows(c.calls)}</div>` : ''}
       ${c.rules && c.rules.length ? `<div class="d-section"><h4>Rules that hold here · ${c.rules.length}</h4>${claimList(c.rules, (x) => rich(x.text))}</div>` : ''}
       ${myUseCases.length ? `<div class="d-section"><h4>Use cases through here · ${myUseCases.length}</h4>${myUseCases.map(useCaseRow).join('')}</div>` : ''}
       ${c.properties && c.properties.keyFiles && c.properties.keyFiles.length ? `<div class="d-section"><h4>Key files</h4>${c.properties.keyFiles.map((f) => keyFileRow(c, f)).join('')}</div>` : ''}
@@ -1053,7 +1054,7 @@
       ${c.rationale ? `<div class="d-section"><h4>Why ${esc(c.confidence)}</h4><p class="rationale">${esc(c.rationale)}</p></div>` : ''}
       ${c.properties && c.properties.classification ? `<div class="d-section"><h4>Classification</h4><p class="d-note">${esc(c.properties.classification)}</p></div>` : ''}
       ${c.tech && c.tech.length ? `<div class="d-section"><h4>Technology</h4><div class="chips">${c.tech.map((t) => `<span class="chip">${esc(t)}</span>`).join('')}</div></div>` : ''}
-      ${ifaces.length ? `<div class="d-section"><h4>Endpoints · ${ifaces.length}</h4><p class="d-note small">Select one to see it as a sequence: who calls it and what it goes through.</p>${ifaces.slice(0, 80).map((i, n) => `<div class="iface" data-endpoint="${n}" data-unit="${esc(unit.id)}" title="${esc(i.evidence && i.evidence.length ? evLoc(i.evidence[i.evidence.length - 1]) : '')}"><span class="method">${esc(i.method || i.type)}</span><span class="path">${esc(i.path)}</span>${ui('next', 14)}</div>`).join('')}${ifaces.length > 80 ? `<p class="d-note">+ ${ifaces.length - 80} more</p>` : ''}</div>` : ''}
+      ${ifaces.length ? `<div class="d-section"><h4>Endpoints · ${ifaces.length}</h4><p class="d-note small">Select one to see it as a sequence: who calls it and what it goes through.</p>${ifaces.slice(0, 80).map((i, n) => `<div class="iface" data-endpoint="${n}" data-unit="${esc(unit.id)}" title="${esc(i.evidence && i.evidence.length ? evLoc(i.evidence[0]) : '')}"><span class="method">${esc(i.method || i.type)}</span><span class="path">${esc(i.path)}</span>${ui('next', 14)}</div>`).join('')}${ifaces.length > 80 ? `<p class="d-note">+ ${ifaces.length - 80} more</p>` : ''}</div>` : ''}
       ${c.entities && c.entities.length ? `<div class="d-section"><h4>Data entities · ${c.entities.length}</h4>${c.properties && c.properties.entitiesSource ? `<p class="d-note">${esc(c.properties.entitiesSource)}</p>` : ''}${c.entities.slice(0, 60).map((e) => `<div class="iface plain" data-copy="${esc(e.evidence && e.evidence[0] ? evLoc(e.evidence[0]) : '')}" title="${esc(e.evidence && e.evidence[0] ? evLoc(e.evidence[0]) : '')}"><span class="method">${esc(e.style || 'entity')}</span><span class="path">${esc(e.name)}${e.references && e.references.length ? ' → ' + esc([...new Set(e.references.map((r) => r.to))].join(', ')) : e.tech ? ' · ' + esc(e.tech) : ''}</span></div>`).join('')}${c.entities.length > 60 ? `<p class="d-note">+ ${c.entities.length - 60} more</p>` : ''}</div>` : ''}
       ${envOf && envOf.env ? `<div class="d-section"><h4>Environment variables · ${envOf.env.length}</h4>${envOf === c ? '' : `<p class="d-note small">Read by ${esc(envOf.name)}, which runs here.</p>`}${envOf.env.map(envRow).join('')}</div>` : ''}
       ${kids.length ? `<div class="d-section"><h4>Contains · ${kids.length}</h4>${kids.slice(0, 40).map((k) => `<div class="rel-row" data-goto="${esc(k.id)}"><span>${icon(k.kind, 22)}</span><span class="rname">${esc(k.name)}<br><span class="rk">${esc(kindLabel(k.kind))}${k.layer ? ' · ' + esc(k.layer) : ''}</span></span></div>`).join('')}</div>` : ''}
@@ -1090,6 +1091,39 @@
     return `<div class="env-row"><span class="name">${esc(v.name)}</span>${v.purpose ? `<br>${rich(v.purpose)}` : ''}${v.ifMissing ? `<br><b>If missing:</b> ${rich(v.ifMissing)}` : ''}<br>${v.reads.slice(0, 3).map(evLocHtml).join(' ')}${v.setIn && v.setIn.length ? `<br><span class="d-note small">Set in ${esc(v.setIn.join(', '))}</span>` : ''}</div>`;
   }
 
+  /** Requests the code sends, grouped by the file that sends them. */
+  function callRows(calls) {
+    const files = new Map();
+    for (const x of calls) { const f = x.evidence[0].file; if (!files.has(f)) files.set(f, []); files.get(f).push(x); }
+    return [...files.values()].sort((a, b) => b.length - a.length).slice(0, 40).map((list) => `<div class="env-row"><span class="name">${esc(list[0].evidence[0].file)}</span>${list.slice(0, 20).map((x) => `<br><b>${esc(x.method)}</b> ${esc(x.path)}${x.confidence === 'confirmed' ? '' : ' (inferred)'} ${evLocHtml(x.evidence[0])}`).join('')}${list.length > 20 ? `<br>${list.length - 20} more` : ''}</div>`).join('');
+  }
+
+  /** How to run, test and ship, as the repository states it. */
+  function workflowHtml() {
+    const w = M.workflow || {};
+    const label = { setup: 'Set up', run: 'Run', test: 'Test', check: 'Check', build: 'Build', data: 'Data', ship: 'Ship', other: 'Other scripts' };
+    const line = (name, body) => (body ? `<div class="env-row"><b>${name}</b> ${body}</div>` : '');
+    const t = w.tests || {};
+    const needs = (w.needs || []).map((n) => `<br><span class="name">${esc(n.name)}${n.version ? ` ${esc(n.version)}` : ''}</span> ${evLocHtml(n.evidence[0])}`).join('');
+    // Steps in the order of the document; each alternative under its own name.
+    const steps = (list) => {
+      let group = null;
+      let n = 0;
+      return [...list].sort((a, b) => a.evidence[0].file.localeCompare(b.evidence[0].file) ? 0 : Number(Boolean(a.option)) - Number(Boolean(b.option))).map((c) => {
+        const key = `${c.evidence[0].file}|${c.option || ''}`;
+        const head = key === group ? '' : `<br><i>${esc(c.option || c.evidence[0].file)}</i>`;
+        if (key !== group) (group = key), (n = 0);
+        return `${head}<br>${++n}. <span class="name">${esc(c.run)}</span>${c.either ? ` (${esc(c.either)})` : ''}${c.missing ? (/^cd\s/.test(c.run) ? ' (this folder is not in the repository)' : ' (no package.json has this script)') : ''} ${evLocHtml(c.evidence[0])}`;
+      }).join('');
+    };
+    const first = steps(w.firstRun || []);
+    const ci = (w.ci || []).filter((c) => c.purpose !== 'ship').slice(0, 10).map((c) => `<br><span class="name">${esc(c.run)}</span>${c.dirs && c.dirs.length ? ` in ${esc(c.dirs.join(', '))}` : ''} ${evLocHtml(c.evidence[0])}`).join('');
+    return line('Needs', needs) + line('First run', first) + line('Ship, by a pipeline', (w.shipPipelines || []).map((p) => `<br><span class="name">${esc(p.name)}</span> ${evLocHtml(p.evidence[0])}`).join('')) + line('Ship', steps(w.ship || [])) + Object.keys(label).map((p) => line(label[p], (w.commands || []).filter((c) => c.purpose === p).slice(0, 5).map((c) => `<br><span class="name">${esc((c.dir ? `cd ${c.dir} && ` : '') + c.run)}</span> ${evLocHtml(c.evidence[0])}`).join(''))).join('')
+      + line('Tests', (t.folders || []).slice(0, 6).map((f) => `<br>${f.files} in ${f.path ? esc(f.path) + '/' : 'files beside the code'}`).join('') + (t.runners || []).map((r) => `<br>${esc(r.name)} ${evLocHtml(r.evidence[0])}`).join(''))
+      + line('CI runs', ci)
+      + line('Explained in', (w.docs || []).slice(0, 8).map((d) => `<br>${esc(d.title)} ${evLocHtml(d.evidence[0])}`).join(''));
+  }
+
   // ------------------------------------------------------------------ guide: how to read this repository
   function showGuide() {
     if (!state.walk) { cy.$(':selected').unselect(); clearHighlight(); state.selected = null; }
@@ -1111,6 +1145,7 @@
       ${units.map((u) => { const mods = moduleKids(u.id).map((id) => comps.get(id)).sort((a, b) => b.properties.files - a.properties.files); return section(`How ${esc(u.name)} is organised`, row(u, kindLabel(u.kind).toLowerCase()) + mods.map((m) => row(m, `${m.properties.files} files`)).join('')); }).join('')}
       ${section('Follow the code', (M.useCases || []).map(useCaseRow).join(''))}
       ${section('Where to change what', g.changes && claimList(g.changes, (x) => `<b>${esc(x.task)}</b>${x.where ? `: ${rich(x.where)}` : ''}`))}
+      ${section('Run, test, ship', workflowHtml())}
       ${section('Decisions', g.decisions && claimList(g.decisions, (x) => `<b>${esc(x.title)}</b>${x.detail ? `: ${rich(x.detail)}` : ''}`))}
       ${section('Read first', g.readFirst && claimList(g.readFirst, (x) => `<b>${esc(x.title)}</b>${x.why ? `: ${rich(x.why)}` : ''}`))}
     `;
@@ -2328,12 +2363,13 @@
     const body = {
       validation: () => `
         <div class="summary-grid">
-          <div class="tile"><b>${(S.byConfidence || {}).confirmed || 0}</b><span>confirmed items</span></div>
-          <div class="tile"><b>${(S.byConfidence || {}).inferred || 0}</b><span>inferred items</span></div>
-          <div class="tile"><b>${(S.byConfidence || {}).unverified || 0}</b><span>unverified items</span></div>
+          <div class="tile"><b>${(S.byConfidence || {}).confirmed || 0}</b><span>confirmed components and relations</span></div>
+          <div class="tile"><b>${(S.byConfidence || {}).inferred || 0}</b><span>inferred</span></div>
+          <div class="tile"><b>${(S.byConfidence || {}).unverified || 0}</b><span>unverified</span></div>
+          ${S.claims ? `<div class="tile"><b>${Object.values(S.claims).reduce((a, b) => a + b, 0)}</b><span>explanations by the analyst</span></div>` : ''}
           <div class="tile"><b>${S.droppedEvidence || 0}</b><span>evidence entries dropped</span></div>
         </div>
-        <p class="note">Every component and relation was checked against the source tree: cited files must exist and quoted lines must match (±3 lines). Runtime relations supported only by import statements are downgraded, because imports prove code dependency, not communication. Rules: ${esc(V.rules || '')}.</p>
+        <p class="note">Every component and relation was checked against the source tree: cited files must exist and quoted lines must match (±3 lines). Runtime relations supported only by import statements are downgraded, because imports prove code dependency, not communication. The analyst's explanations (rules, cautions, guide, steps) cite a line that exists, but their wording is not machine-checked. Rules: ${esc(V.rules || '')}.</p>
         ${table('Rejected', V.rejected, ['id', 'type', 'reason'])}
         ${table('Downgraded', V.downgraded, ['id', 'type', 'from', 'to', 'reason'])}
         ${table('Suppressed by analyst', V.suppressed, ['id', 'reason'])}

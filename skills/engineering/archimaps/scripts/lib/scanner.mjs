@@ -16,9 +16,11 @@ import runtime from './detectors/runtime.mjs';
 import orchestration from './detectors/orchestration.mjs';
 import iac from './detectors/iac.mjs';
 import entities from './detectors/entities.mjs';
+import grpc from './detectors/grpc.mjs';
+import workflow from './detectors/workflow.mjs';
 import hygiene from './detectors/hygiene.mjs';
 
-export const DETECTORS = [manifests, routes, clients, imports, runtime, orchestration, iac, entities, hygiene];
+export const DETECTORS = [manifests, routes, clients, imports, runtime, orchestration, iac, entities, grpc, workflow, hygiene];
 export const INVENTORY_VERSION = 1;
 
 export function makeEvidence(rootId, rel, lines, i, extractor) {
@@ -61,8 +63,10 @@ export function scan(rootPaths, opts) {
     fileHashes: {},
     stats: { files: 0, bytes: 0, byLang: {} },
     skipped: { ignored: 0, binary: 0, large: [], testDirs: [] },
+    testFiles: {}, // root -> test files, in the skipped folders too: names only, their content is not read
     errors: [],
     sourceFiles: {},
+    fileLines: {}, // root -> { file: lines }, to tell the large files nobody explained
   };
   rootPaths.forEach((rp, idx) => {
     const abs = path.resolve(rp);
@@ -71,16 +75,19 @@ export function scan(rootPaths, opts) {
     const { files, skipped } = walk(abs, { exclude: opts.exclude, include: opts.include, scanTestDirs: opts.scanTestDirs });
     inventory.skipped.ignored += skipped.ignored;
     inventory.skipped.binary += skipped.binary;
+    inventory.testFiles[rootId] = skipped.testFiles.sort();
     inventory.skipped.large.push(...skipped.large.map((f) => `${rootId}/${f}`));
     inventory.skipped.testDirs.push(...skipped.testDirs.map((f) => `${rootId}/${f}`));
     const fileSet = new Set(files.map((f) => f.rel));
     const tracked = trackedAmong(abs, files.filter((f) => f.gitignored).map((f) => f.rel));
-    for (const f of files) {
+    for (const f of [...files, ...skipped.testProjects]) {
       const lang = langOf(f.rel);
-      const active = detectors.filter((d) => d.match(f.rel, lang));
-      inventory.stats.files++;
-      inventory.stats.bytes += f.size;
-      inventory.stats.byLang[lang] = (inventory.stats.byLang[lang] || 0) + 1;
+      const active = detectors.filter((d) => (!f.commandsOnly || d.id === 'workflow') && d.match(f.rel, lang));
+      if (!f.commandsOnly) {
+        inventory.stats.files++;
+        inventory.stats.bytes += f.size;
+        inventory.stats.byLang[lang] = (inventory.stats.byLang[lang] || 0) + 1;
+      }
       if (CODE_LANGS.has(lang)) (inventory.sourceFiles[rootId] ||= []).push(f.rel);
       if (!active.length) continue;
       let text;
@@ -93,6 +100,7 @@ export function scan(rootPaths, opts) {
       if (text.includes('\u0000')) continue;
       inventory.fileHashes[`${rootId}/${f.rel}`] = sha1(text);
       const lines = text.split(/\r?\n/);
+      if (CODE_LANGS.has(lang)) (inventory.fileLines[rootId] ||= {})[f.rel] = lines.length;
       const code = stripComments(text, lang).split(/\r?\n/);
       const ctx = {
         root: rootId,
@@ -103,6 +111,7 @@ export function scan(rootPaths, opts) {
         lines,
         code,
         fileSet,
+        lockfiles: skipped.lockfiles,
         local: Boolean(f.gitignored) && !tracked.has(f.rel), // on this machine only: never committed
         ev: (i, extractor) => makeEvidence(rootId, f.rel, lines, i, extractor),
       };

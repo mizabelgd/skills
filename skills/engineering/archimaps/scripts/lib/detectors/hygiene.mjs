@@ -4,8 +4,9 @@
 // SEC-DATASTORE-PUBLISHED, SEC-CONTAINER-ROOT, OPS-IMAGE-UNPINNED, OPS-NO-RESOURCE-LIMITS.
 // Secret values never leave this file: evidence snippets go through redact() like every other snippet.
 import { load } from '../../vendor/js-yaml.mjs';
-import { TOKEN_PATTERNS, isSecretKey } from '../redact.mjs';
+import { SECRET_FALLBACK, TOKEN_PATTERNS, isSecretKey } from '../redact.mjs';
 import { classifyImage } from '../catalog.mjs';
+import { readable } from './orchestration.mjs';
 import { CODE_LANGS, escapeRe, findLine } from '../source.mjs';
 
 const COMPOSE = /(^|\/)(docker-)?compose[^/]*\.ya?ml$/;
@@ -19,6 +20,12 @@ const TEST_FILE = /(\.|_)(test|spec)\.[a-z]+$|(^|\/)test_[^/]*\.py$|_test\.go$|T
 // Keys whose names contain "token", "secret"… but hold no secret value.
 const NOT_A_SECRET = /(ttl|expir\w*|timeout|lifetime|length|size|count|limit|url|uri|endpoint|host|port|path|file|dir|name|ref|field|header|type|policy|enabled|required|algorithm|alg|prefix|suffix|format|version|_?id|key_?id|label|description|rotation|provider|store|mount)$/i;
 const PLACEHOLDER = /^(\$\{\{.*\}\}|\$\{[^}]*\}|\$\([^)]*\)|\$[A-Za-z_]\w*|<[^>]*>|\{\{.*\}\}|%\(?[\w.]+\)?s?%?|#\{.*\}|@[\w.]+@|x{3,}|\*{3,}|\.{3,}|-+|changeme|change[-_]?me|change[-_]?this|replace[-_]?me|your[-_ ].*|my[-_]?secret[-_]?here|example|sample|placeholder|todo|tbd|fixme|none|null|nil|undefined|true|false|yes|no|on|off|redacted|dummy|fake|\d{1,6})$/i;
+// Translation files name fields ("password", "token") and hold the words a screen shows for them.
+const LOCALE_FILE = /(^|\/)(i18n|l10n|intl|locales?|langs?|languages?|translations?)(\/|\.[a-z]+$)|(^|\/)(ar|bg|ca|cs|da|de|el|en|es|et|fa|fi|fr|he|hi|hr|hu|id|it|ja|ko|lt|lv|nb|nl|no|pl|pt|ro|ru|sk|sl|sr|sv|th|tr|uk|vi|zh)([-_][A-Za-z]{2,4})?\.(json|ya?ml|[jt]s|properties)$/i;
+// Settings whose name sounds like a secret and whose value is one of a few public words.
+// `secretEnv` of Cloud Build lists names of variables, not their values.
+const PUBLIC_VALUE = /^(secretEnv\s*:.*|id-token\s*:\s*(write|read|none)|credentials\s*:\s*(include|same-origin|omit))$/i;
+const LOOKS_RANDOM = /^(?=.*\d)(?=.*[A-Za-z])[\w+/=.:-]{12,}$/;
 const VALUE_FROM_ENV = /(^(var|local|data|module|vars|secrets|inputs|env|self|params|parameters)\.[\w.]+$|^!(Ref|Sub|GetAtt|ImportValue)\b|process\.env|os\.environ|os\.getenv|getenv\(|System\.getenv|ENV\[|env\(|Environment\.GetEnvironmentVariable|secretKeyRef|valueFrom|vault:|ssm:|arn:aws:secretsmanager)/;
 const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*):\/\/([^:@/\s'"`]+):([^@/\s'"`]+)@/i;
 
@@ -33,7 +40,7 @@ export default {
     if (!ctx.local) secrets(ctx, out, serviceAt); // a gitignored .env is where local secrets belong
     if (ctx.lang === 'docker') dockerfile(ctx, out);
     else if (isCompose) compose(ctx, out, blocks);
-    else if (ctx.lang === 'yaml' && /^\s*kind\s*:/m.test(ctx.text) && !ctx.text.includes('{{')) kubernetes(ctx, out);
+    else if (ctx.lang === 'yaml' && /^\s*kind\s*:/m.test(ctx.text) && (!ctx.text.includes('{{') || readable(ctx.text))) kubernetes(ctx, out);
     return out;
   },
 };
@@ -50,6 +57,7 @@ function secrets(ctx, out, serviceAt) {
   let found = 0;
   const sample = SAMPLE_FILE.test(ctx.rel) || TEST_FILE.test(ctx.rel); // literals there are fixtures; real credential formats still count
   const code = CODE_LANGS.has(ctx.lang) || ctx.lang === 'hcl';
+  const label = (key, value) => PUBLIC_VALUE.test(`${key}: ${value.replace(/^['"]|['"]$/g, '')}`) || /(^|\/)package\.json$/.test(ctx.rel) || (LOCALE_FILE.test(ctx.rel) && !LOOKS_RANDOM.test(value.replace(/^['"]|['"]$/g, ''))) || (code && (/\p{L}/u.test(value) && /[^\x00-\x7F]/.test(value) || value.toLowerCase() === key.toLowerCase()));
   for (let i = 0; i < ctx.lines.length && found < PER_FILE; i++) {
     const raw = ctx.lines[i];
     if (raw.length > 2000) continue;
@@ -68,8 +76,14 @@ function secrets(ctx, out, serviceAt) {
       found++;
       continue;
     }
+    if (code && new RegExp(SECRET_FALLBACK.source, 'i').test(line)) {
+      const variable = (line.match(/(?:\benv\b|environ|getenv)[\s?.[("']*(?:get\(["'])?([A-Za-z_]\w*)/) || [])[1];
+      out.push({ ...risk(ctx, 'SEC-SECRET-LITERAL', i, `When ${variable ? `\`${variable}\`` : 'the variable'} is not set, the code falls back to a secret written here.`, serviceAt(i)), ...(variable ? { variable } : {}) });
+      found++;
+      continue;
+    }
     const kv = code ? codeAssignment(line) : configAssignment(line, ctx.lang);
-    if (kv && isSecretKey(kv.key) && !/pass(?!word|wd|phrase|code|_|-|[A-Z]|$)/.test(kv.key) && !NOT_A_SECRET.test(kv.key) && !placeholder(kv.value)) {
+    if (kv && isSecretKey(kv.key) && !/pass(?!word|wd|phrase|code|_|-|[A-Z]|$)/.test(kv.key) && !NOT_A_SECRET.test(kv.key) && !placeholder(kv.value) && !label(kv.key, kv.value)) {
       out.push(risk(ctx, 'SEC-SECRET-LITERAL', i, `\`${kv.key}\` is set to a literal value.`, serviceAt(i)));
       found++;
     }
@@ -121,6 +135,7 @@ function dockerfile(ctx, out) {
   const aliases = new Set();
   let final = null;
   let user = null;
+  let made = null; // a user the final stage creates and never switches to
   ctx.code.forEach((l, i) => {
     let m;
     if ((m = l.match(/^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?/i))) {
@@ -129,12 +144,14 @@ function dockerfile(ctx, out) {
       if (m[2]) aliases.add(m[2].toLowerCase());
       final = { image, i };
       user = null;
+      made = null;
     } else if ((m = l.match(/^\s*USER\s+(\S+)/i))) user = m[1];
+    else if ((m = l.match(/\b(?:adduser|useradd)\s+(.+?)\s*(?:&&|\\|;|$)/))) made = m[1].split(/\s+/).filter((x) => /^[a-z_][\w-]*$/i.test(x)).pop() || null;
   });
   if (!final) return;
   const root = !user || /^(root|0)(:|$)/.test(user);
   if (root && !/nonroot|non-root|rootless/i.test(final.image) && !aliases.has(final.image.toLowerCase()))
-    out.push(risk(ctx, 'SEC-CONTAINER-ROOT', final.i, user ? `The final stage switches to \`USER ${user}\`.` : `The final stage (\`FROM ${final.image}\`) sets no USER.`));
+    out.push(risk(ctx, 'SEC-CONTAINER-ROOT', final.i, user ? `The final stage switches to \`USER ${user}\`.` : `The final stage (\`FROM ${final.image}\`) sets no USER.${made ? ` It creates the user \`${made}\` and never switches to it: add \`USER ${made}\` before the start command.` : ''}`));
 }
 
 /** Line ranges of the top-level `services:` entries of a compose file. */

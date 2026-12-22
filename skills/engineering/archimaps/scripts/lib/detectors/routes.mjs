@@ -1,8 +1,10 @@
 // Detector: inbound interfaces (HTTP routes, GraphQL, gRPC services).
-// Emits { type: 'route', method, path, framework }. Screens (`PAGE /orders`) and Next.js server
+// Emits { type: 'route', method, path, framework }. In JavaScript, `x.get('/path')` may as well be a request
+// this code sends: http-verbs.mjs records those as `verb-call`, and the analyzer decides. Screens (`PAGE /orders`) and Next.js server
 // actions (`ACTION saveOrder`) are entry points too: in a full-stack app most writes come in through them.
 import { CODE_LANGS } from '../source.mjs';
 import { dirOf } from '../util.mjs';
+import { httpVerbs } from './http-verbs.mjs';
 
 const JS_EXT = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '/index.ts', '/index.js'];
 function resolveRel(fromDir, spec, fileSet) {
@@ -23,9 +25,10 @@ export default {
   match: (rel, lang) => CODE_LANGS.has(lang) || lang === 'proto' || /\.(graphql|gql)$/.test(rel),
   detect(ctx) {
     const out = find(ctx);
+    if (ctx.lang === 'js') out.push(...httpVerbs(ctx));
     if (ctx.lang === 'js' && out.length) {
       const usesAt = importUses(ctx.code);
-      for (const r of out) if (r.type === 'route') r.uses = usesAt(r.evidence[0].line - 1);
+      for (const r of out) if (r.type === 'route' || r.type === 'verb-call') r.uses = usesAt(r.evidence[0].line - 1);
     }
     return out;
   },
@@ -113,9 +116,12 @@ function find(ctx) {
     }
 
     if (lang === 'proto') {
+      let service;
       code.forEach((l, i) => {
+        service = (l.match(/^\s*service\s+(\w+)/) || [])[1] || service;
         const m = l.match(/^\s*rpc\s+(\w+)\s*\(/);
         if (m) add(i, 'RPC', m[1], 'grpc');
+        if (m && service) out[out.length - 1].service = service;
       });
       return out;
     }
@@ -139,18 +145,33 @@ function find(ctx) {
         const im = l.match(/import\s+(\w+)\s+from\s+['"](\.[^'"]+)['"]/) || l.match(/(?:const|let|var)\s+(\w+)\s*=\s*require\(\s*['"](\.[^'"]+)['"]\s*\)/);
         if (im) importsByName[im[1]] = resolveRel(dirOf(rel), im[2], ctx.fileSet);
       });
+      const localMounts = new Map(); // local router -> what it mounts
+      let into = null;
+      code.forEach((l) => {
+        const def = l.match(/^\s*(?:export\s+)?(?:const|let|var)\s+(\w+)\s*(?::[^=]+)?=\s*(?:\w+\.)?Router\(/);
+        const on = l.match(/^\s*(\w+)\s*\.(?:use|register)\(/);
+        if (def) localMounts.set((into = def[1]), localMounts.get(def[1]) || []);
+        else if (on) into = localMounts.has(on[1]) ? on[1] : null;
+        if (into) for (const m of l.matchAll(/\.(?:use|register)\(\s*(?:['"`](\/[^'"`]*)['"`]\s*,\s*)?(?:[\w.()]+\s*,\s*)*(\w+)\s*\)/g)) localMounts.get(into).push({ prefix: (m[1] || '').replace(/\/$/, ''), name: m[2] });
+        if (/;\s*$/.test(l)) into = null;
+      });
       code.forEach((l, i) => {
-        const m = l.match(/\.(?:use|register|route)\(\s*['"`](\/[^'"`]*)['"`]\s*,\s*(\w+)/);
-        if (m && importsByName[m[2]]) out.push({ type: 'route-mount', prefix: m[1], target: importsByName[m[2]], file: rel, dir: ctx.dir, evidence: [ctx.ev(i, 'routes:mount')] });
+        for (const m of l.matchAll(/\.(?:use|register|route)\(\s*(?:['"`](\/[^'"`]*)['"`]\s*,\s*)?(?:[\w.()]+\s*,\s*)*(\w+)\s*[,)]/g)) {
+          // `const api = Router().use(tags).use(articles)` … `.use('/api', api)`: the prefix reaches what the local router mounts
+          const mount = (name, prefix, seen) => {
+            if (importsByName[name]) out.push({ type: 'route-mount', prefix, target: importsByName[name], file: rel, dir: ctx.dir, evidence: [ctx.ev(i, 'routes:mount')] });
+            else if (!seen.includes(name)) for (const inner of localMounts.get(name) || []) mount(inner.name, prefix + inner.prefix, [...seen, name]);
+          };
+          if (m[1] || importsByName[m[2]]) mount(m[2], (m[1] || '').replace(/\/$/, ''), []);
+        }
       });
     }
 
     code.forEach((l, i) => {
       let m;
       if (lang === 'js') {
-        // express / fastify / koa-router / hono / elysia
-        if ((m = l.match(new RegExp(`\\b(?:app|router|server|api|route|routes|fastify|r|hono)\\.(${METHODS})\\(\\s*['"\`]([^'"\`]+)['"\`]`, 'i')))) add(i, m[1], m[2], 'js-router');
-        else if ((m = l.match(/\.route\(\s*['"`]([^'"`]+)['"`]\s*\)\s*\.(get|post|put|patch|delete)/i))) add(i, m[2], m[1], 'js-router');
+        // `app.get('/x', handler)` is in http-verbs.mjs
+        if ((m = l.match(/\.route\(\s*['"`]([^'"`]+)['"`]\s*\)\s*\.(get|post|put|patch|delete)/i))) add(i, m[2], m[1], 'js-router');
         else if ((m = l.match(/fastify\.route\(\s*\{[^}]*method:\s*['"](\w+)['"][^}]*url:\s*['"]([^'"]+)/))) add(i, m[1], m[2], 'fastify');
         // NestJS
         else if ((m = l.match(/@(Get|Post|Put|Patch|Delete|Options|Head|All)\(\s*(?:['"`]([^'"`]*)['"`])?\s*\)/))) add(i, m[1], join(nestPrefix, m[2]), 'nestjs');
@@ -166,8 +187,14 @@ function find(ctx) {
         else if ((m = l.match(/@(GET|POST|PUT|PATCH|DELETE)\b/)) && /@Path/.test(text)) add(i, m[1], (text.match(/@Path\(\s*"([^"]*)"/) || [])[1] || '/', 'jax-rs');
         else if ((m = l.match(/\b(get|post|put|patch|delete)\(\s*"([^"]+)"\s*\)\s*\{/)) && /ktor/.test(text)) add(i, m[1], m[2], 'ktor');
       } else if (lang === 'go') {
-        if ((m = l.match(/\.(GET|POST|PUT|PATCH|DELETE|Get|Post|Put|Patch|Delete|Any|Handle)\(\s*"([^"]+)"/))) add(i, m[1] === 'Handle' ? 'ANY' : m[1], m[2], 'go-router');
-        else if ((m = l.match(/HandleFunc\(\s*"(?:(GET|POST|PUT|PATCH|DELETE)\s+)?([^"]+)"/))) add(i, m[1] || 'ANY', m[2], 'net/http');
+        // The path starts with "/" and a handler follows: `r.Header.Get("referer")` and `http.Get(url)` serve nothing.
+        const on = (methods, path) => methods.forEach((x) => add(i, x, path, /HandleFunc|Handle\(/.test(l) ? 'net/http' : 'go-router'));
+        const named = () => {
+          const list = [...(l.match(/\.Methods\(([^)]*)\)/)?.[1] || '').matchAll(/http\.Method(\w+)|"(\w+)"/g)].map((x) => (x[1] || x[2]).toUpperCase());
+          return list.filter((x) => x !== 'HEAD' || list.length === 1); // HEAD beside GET is the same endpoint
+        };
+        if ((m = l.match(/\.(GET|POST|PUT|PATCH|DELETE|Get|Post|Put|Patch|Delete|Any)\(\s*(?:[\w.]+\s*\+\s*)?"(\/[^"]*|)"\s*,/))) add(i, m[1], m[2], 'go-router');
+        else if ((m = l.match(/\bHandle(?:Func)?\(\s*(?:[\w.]+\s*\+\s*)?"(?:(GET|POST|PUT|PATCH|DELETE)\s+)?(\/[^"]*)"\s*,/))) on(m[1] ? [m[1]] : named().length ? named() : ['ANY'], m[2]);
       } else if (lang === 'cs') {
         if ((m = l.match(/\[Http(Get|Post|Put|Patch|Delete)(?:\(\s*"([^"]*)"\s*\))?\]/))) add(i, m[1], join(aspPrefix?.replace('[controller]', (rel.match(/(\w+)Controller\.cs$/) || [])[1]?.toLowerCase() || ''), m[2]), 'aspnet');
         else if ((m = l.match(/\.Map(Get|Post|Put|Patch|Delete)\(\s*"([^"]+)"/))) add(i, m[1], m[2], 'aspnet-minimal');

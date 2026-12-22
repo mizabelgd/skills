@@ -56,7 +56,7 @@ const PYPI = {
   starlette: C('server', 'Starlette'), aiohttp: C('server', 'aiohttp'), tornado: C('server', 'Tornado'), sanic: C('server', 'Sanic'),
   grpcio: C('server', 'gRPC'), litestar: C('server', 'Litestar'), uvicorn: C('server', 'Uvicorn'), gunicorn: C('server', 'Gunicorn'),
   streamlit: C('ui', 'Streamlit'), gradio: C('ui', 'Gradio'),
-  celery: C('worker', 'Celery'), rq: C('worker', 'RQ'), dramatiq: C('worker', 'Dramatiq'), apscheduler: C('worker', 'APScheduler'),
+  celery: C('worker', 'Celery'), rq: C('worker', 'RQ'), dramatiq: C('worker', 'Dramatiq'), apscheduler: C('worker', 'APScheduler'), locust: C('worker', 'Locust'),
   psycopg2: C('datastore', 'PostgreSQL'), 'psycopg2-binary': C('datastore', 'PostgreSQL'), psycopg: C('datastore', 'PostgreSQL'), asyncpg: C('datastore', 'PostgreSQL'),
   pymysql: C('datastore', 'MySQL'), mysqlclient: C('datastore', 'MySQL'), aiomysql: C('datastore', 'MySQL'), pymongo: C('datastore', 'MongoDB'),
   motor: C('datastore', 'MongoDB'), redis: C('datastore', 'Redis', { kind: 'cache' }), 'aioredis': C('datastore', 'Redis', { kind: 'cache' }),
