@@ -48,7 +48,13 @@ How to ask Archimaps for something, and how to find your way around the map. For
 
 The CLI works by hand too: `node <skill-folder>/scripts/archimaps.mjs --help`. The map and the CLI compute their answers with the same code.
 
-**Several repositories:** run `run . ../billing ../infra`. Repositories are linked only by explicit evidence, such as a host in configuration, a topic name or an image.
+**Several repositories:** list them in `.archimaps/config.json`, with paths relative to the folder that holds `.archimaps/`:
+
+```json
+{ "roots": [".", "../billing", "../infra"] }
+```
+
+`run`, `status` and `check` then cover all of them. You can also pass them once, as in `run . ../billing ../infra`, but they are not remembered: the next plain `run` drops the other repositories from the map. Repositories are linked only by explicit evidence, such as a host in configuration, a topic name or an image.
 
 ## Choose a perspective
 

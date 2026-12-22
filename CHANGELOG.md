@@ -24,6 +24,7 @@
 - **archimaps:** evidence from a `.env` file keeps the variable's name only. Hosts from an uncommitted `.env` no longer reach the model or the map.
 - **archimaps:** calls to a route of the same unit are no longer reported as unknown, and test imports no longer count as dependencies.
 - **archimaps:** the first step of a walkthrough opened from a link no longer says "Not drawn in this perspective" when it is drawn, and a selected component is centered in the space the panel leaves.
+- **archimaps:** the agent instructions save the roots of a multi-repository map in `config.json`, so an update no longer drops the other repositories. They also report what changed from `run`, not from a later `build` that finds nothing new, and say which files to commit.
 
 ## 0.1.0
 

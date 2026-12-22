@@ -94,8 +94,10 @@ Always answer from `query` output, never from memory of the code. Quote the conf
 ## Generate
 
 1. **Discover and analyze, deterministic pass:**
-   `archimaps run [extra roots...]`
-   Extra roots are for multi-repo systems (e.g. `archimaps run . ../billing ../infra`). Read the JSON summary: counts, confidence, unknowns, limitations.
+   `archimaps run`
+   Read the JSON summary: counts, confidence, unknowns, limitations.
+
+   For a system split across repositories, **save the roots** in `.archimaps/config.json` before running, with paths relative to the project root: `"roots": [".", "../billing", "../infra"]`. Then plain `run`, `status` and `check` cover all of them. Roots passed only on the command line are not remembered: the next plain `run` would drop the other repositories from the map.
 
 2. **Semantic pass.** Pick the first option your agent supports:
    - **The dedicated subagent** (Claude Code plugin install): delegate to the `archimaps-analyst` agent (listed as `<plugin>:archimaps-analyst`).
@@ -124,7 +126,7 @@ Always answer from `query` output, never from memory of the code. Quote the conf
    - the confidence split (confirmed / inferred / unverified);
    - the open risks: counts by severity, and each critical or high one in one line with its file:line;
    - the unknowns and limitations that matter;
-   - the paths to `.archimaps/index.html` and `.archimaps/architecture.md`;
+   - the paths to `.archimaps/index.html` and `.archimaps/architecture.md`, and what to commit: everything in `.archimaps/` except, usually, `index.html` (≈ 2.5 MB, rewritten on every build; `cache/` is already ignored);
    - one line on how to explore it: read the **Guide** beside the map, pick a use case or a request in Data Flow to see its sequence diagram, select any module or area for its rules and key files.
 
    Do not dump the whole model.
@@ -135,14 +137,15 @@ Always answer from `query` output, never from memory of the code. Quote the conf
 
 ## Update after changes
 
-1. `archimaps run` rescans everything. It is fast, and the IDs are stable.
+1. `archimaps run` rescans everything. It is fast, and the IDs are stable. **Keep its `changelog`** (added, removed and changed components and relations): this step already updates `model.json`, so a later `build` compares with the new model.
+   If the map covers several repositories, check first that `config.json` lists them under `roots` (see **Generate**, step 1).
 2. `archimaps stale` reports:
    - files changed since the analyst overlay was sealed, and the overlay items that cite them;
    - `reshapedUnits`: annotated units that gained or lost files;
    - orphan annotations, new components and unannotated units;
    - `unevidencedAnnotations`: responsibilities that cite nothing, so their staleness cannot be tracked.
 3. If `needsAnalyst` is true, run the analyst again with the stale report. Tell it to revisit **only** those items and to keep everything else.
-4. `archimaps build` produces a `changelog` (added, removed and changed components and relations). Report it.
+4. Report what changed: the `changelog` of step 1, plus that of the analyst's `build` if step 3 ran.
 5. `archimaps status` should now say `Up to date`.
 6. `archimaps open`.
 
